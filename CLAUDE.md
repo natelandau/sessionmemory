@@ -128,6 +128,11 @@ never let it write an index ours reads: its Ollama vectors need not match fastem
   the tree copy, compare, and link placement it uses, and `lib/settingsdiff.py` the
   settings summary. Everything an entry keeps in the vault lives under
   `projects/<slug>/local/`.
+- `lib/machinepaths.py` owns the `{sessionmemory:home}` and `{sessionmemory:checkout}`
+  placeholders. The vault's settings copy holds them and a checkout's copy holds real
+  paths, so every settings comparison and copy in `localmd` goes through it. The checkout
+  path is `settings_checkout(co).root`, the folder holding the file. Linked entries are
+  never translated; doctor's `foreign_home_paths` reports another machine's home in them.
 - `lib/localdeclined.py` owns `local/declined.toml`, the entries a person declined to
   adopt, which `candidates()` never offers. Only `local decline` and a no in `local sync`
   add to it, and only adopt removes a name. Nothing prunes a name the current checkout

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from sessionmemory.lib import commits, doctor, field, fieldindex, registry, roots
+from sessionmemory.lib import commits, doctor, field, fieldindex, machinepaths, registry, roots
 from sessionmemory.lib.embed import StubEmbedder
 
 NOW = "2026-09-01T14:03:11Z"
@@ -1623,3 +1623,104 @@ def test_run_files_each_finding_under_its_project(tmp_path):
     findings = doctor.run(tmp_path, StubEmbedder())
 
     assert {(f.check, f.project) for f in findings} >= {("filename", "demo"), ("project", "gone")}
+
+
+def _home_paths_project(tmp_path, monkeypatch, local_md: str) -> tuple[Path, Path]:
+    """Register `demo` with a vault CLAUDE.local.md, on a machine whose home is /Users/alex."""
+    monkeypatch.setenv("HOME", "/Users/alex")
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    root = tmp_path / "repo"
+    _local_project(vault, root, local_md)
+    return vault, root
+
+
+def test_doctor_reports_another_machines_home(tmp_path, monkeypatch):
+    """Verify linked files and both settings copies naming another home are each reported."""
+    vault, root = _home_paths_project(tmp_path, monkeypatch, "see /Users/sam/notes\n")
+    skill = _local_entry(vault, "skills/x", "a\nrun /Users/sam/bin/x\n")
+    settings = _settings_copies(
+        vault, root, checkout='["Bash(/Users/sam/a.sh)"]', theirs='[\n"Read(//Users/kim/x)"]'
+    )
+    local = vault / "projects" / "demo" / "local"
+
+    def expected(label: str, line: int, home: str, remedy: str) -> str:
+        found = machinepaths.ForeignHome(line=line, path=home)
+        return doctor.foreign_home_message(label=label, found=found, remedy=remedy)
+
+    findings = doctor.foreign_home_paths(vault, StubEmbedder())
+
+    linked, rule = doctor.LINKED_HOME_REMEDY, doctor.SETTINGS_HOME_REMEDY
+    assert [(f.check, f.path, f.message) for f in findings] == [
+        (
+            "local",
+            str(local / "CLAUDE.local.md"),
+            expected("CLAUDE.local.md", 1, "/Users/sam", linked),
+        ),
+        ("local", str(skill), expected("skills/x", 2, "/Users/sam", linked)),
+        (
+            "local",
+            str(local / "claude" / "settings.local.json"),
+            expected("settings.local.json", 2, "/Users/kim", rule),
+        ),
+        ("local", str(settings), expected("settings.local.json", 1, "/Users/sam", rule)),
+    ]
+    assert {f.project for f in findings} == {"demo"}
+
+
+def test_doctor_home_check_reports_an_unreadable_file(tmp_path, monkeypatch):
+    """Verify a linked file that cannot be read is reported, not passed as clean."""
+    vault, _root = _home_paths_project(tmp_path, monkeypatch, "# local\n")
+    rule = _local_entry(vault, "rules/x.md", "/Users/sam\n")
+    rule.chmod(0)
+
+    try:
+        findings = doctor.foreign_home_paths(vault, StubEmbedder())
+    finally:
+        rule.chmod(0o644)
+
+    assert [(f.path, "cannot be read" in f.message) for f in findings] == [(str(rule), True)]
+
+
+def test_doctor_home_paths_it_leaves_alone(tmp_path, monkeypatch):
+    """Verify this machine's home, shared and server paths, git data, and large or binary files pass."""
+    vault, _root = _home_paths_project(
+        tmp_path, monkeypatch, "/Users/alex/x /Users/Shared/y /home/ubuntu/app\n"
+    )
+    skill = _local_entry(vault, "skills/x").parent
+    (skill / ".git").mkdir()
+    (skill / ".git" / "config").write_text("/Users/sam\n", encoding="utf-8")
+    (skill / "big.txt").write_text("/Users/sam\n" + "x" * 1_000_000, encoding="utf-8")
+    (skill / "blob.bin").write_bytes(b"\xff/Users/sam")
+
+    assert doctor.foreign_home_paths(vault, StubEmbedder()) == []
+
+
+def test_doctor_home_check_without_a_checkout_scans_the_vault(tmp_path, monkeypatch):
+    """Verify a project with no checkout on this machine still has its vault copies scanned."""
+    vault, root = _home_paths_project(tmp_path, monkeypatch, "see /Users/sam/notes\n")
+    shutil.rmtree(root)
+
+    findings = doctor.foreign_home_paths(vault, StubEmbedder())
+
+    assert [f.path for f in findings] == [
+        str(vault / "projects" / "demo" / "local" / "CLAUDE.local.md")
+    ]
+
+
+def test_doctor_home_check_reports_an_unreadable_project_and_goes_on(tmp_path, monkeypatch):
+    """Verify one project whose vault copies cannot be read leaves the others checked."""
+    vault, _root = _home_paths_project(tmp_path, monkeypatch, "see /Users/sam/notes\n")
+    locked = vault / "projects" / "zeta" / "local" / "claude" / "skills"
+    locked.mkdir(parents=True)
+    locked.chmod(0)
+
+    try:
+        findings = doctor.foreign_home_paths(vault, StubEmbedder())
+    finally:
+        locked.chmod(0o755)
+
+    assert [(f.project, f.message.startswith("cannot be read")) for f in findings] == [
+        ("demo", False),
+        ("zeta", True),
+    ]
