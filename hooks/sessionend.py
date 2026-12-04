@@ -9,7 +9,7 @@
 # extra-paths = ["."]
 # ///
 
-"""SessionEnd hook: trigger the end-of-session memory sweep and commit the vault.
+"""SessionEnd hook: trigger the end-of-session memory sweep, commit the vault, and start a sync.
 
 Gating (threshold, transcript window) runs inline; the heavy `claude -p`
 pass runs in a detached worker that outlives session teardown. The sweep worker
@@ -25,6 +25,10 @@ plugin's own `timeout` cannot raise it; only the user's
 `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` can. So nothing here starts the vault
 CLI: the commit needs only git, and the sweep worker chooses its CLI after it
 detaches. A commit cut short is not lost, since the next SessionStart commits it.
+
+With `[vault] sync` on, the push to the vault's remote never runs inline either. A spawned
+sweep worker syncs after its own commit; when no worker was spawned, this hook detaches a
+sync of its own, so a session too short to sweep still reaches the other machines.
 
 Every decision the hook makes is one line in the shared hooks log, and a crash is
 logged before the fail-open exit.
@@ -42,12 +46,14 @@ HOOKS_ROOT = Path(__file__).resolve().parent
 if str(HOOKS_ROOT) not in sys.path:
     sys.path.insert(0, str(HOOKS_ROOT))
 
-from sessionhooks import log  # noqa: E402
+from sessionhooks import daemon, log  # noqa: E402
 from sessionhooks.commit import commit_vault  # noqa: E402
 from sessionhooks.headless import is_headless  # noqa: E402
 from sessionhooks.hookmain import begin  # noqa: E402
 from sessionhooks.io import read_payload  # noqa: E402
-from sessionhooks.sweep import any_in_progress, run_sweep  # noqa: E402
+from sessionhooks.locks import any_in_progress  # noqa: E402
+from sessionhooks.sweep import run_sweep  # noqa: E402
+from sessionhooks.sync import sync_vault  # noqa: E402
 from sessionhooks.vaultcli import COMMIT_GIT_TIMEOUT, VaultCLI  # noqa: E402
 
 if TYPE_CHECKING:
@@ -59,8 +65,9 @@ if TYPE_CHECKING:
 
 def _run(payload: dict, cfg: SessionMemoryConfig, *, store: Store, log: logging.Logger) -> None:
     """Trigger the sweep when enabled, then commit unless a worker owns the vault."""
+    sweep_started = False
     if cfg.sweep_enabled:
-        run_sweep(payload, env=os.environ, store=store, config=cfg)
+        sweep_started = run_sweep(payload, env=os.environ, store=store, config=cfg)
     else:
         log.info("sweep skipped: disabled")
     if any_in_progress(os.environ):
@@ -71,6 +78,14 @@ def _run(payload: dict, cfg: SessionMemoryConfig, *, store: Store, log: logging.
         log.info("commit skipped: no vault")
         return
     log.info(commit_vault(root, env=os.environ, timeout=COMMIT_GIT_TIMEOUT).describe())
+    # A sweep worker syncs after its own commit. Without one, sync in the background,
+    # since a network call would not fit in SessionEnd's budget.
+    if cfg.vault_sync and not sweep_started:
+        daemon.detach(
+            lambda: log.info(sync_vault(root, env=os.environ, only_when_ahead=True).describe()),
+            out_path=store.state_dir / "sync.out",
+            name="sync",
+        )
 
 
 def main() -> None:

@@ -8,6 +8,10 @@
 # shell's profile, so a root set in .zshrc is invisible to a session started
 # from a GUI launcher.
 root = "~/repos/my-vault"
+# Keep the vault in step with its git remote: rebase onto it at session start and
+# push after each commit. A vault with no remote is left alone. Read from this
+# global file only; a project's file cannot change it.
+sync = false
 
 [inject]
 enabled = true                # set false to stop SessionStart memory injection

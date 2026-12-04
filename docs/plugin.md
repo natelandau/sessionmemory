@@ -65,14 +65,17 @@ session.
 
 | Event          | What happens                                                                              |
 | -------------- | ----------------------------------------------------------------------------------------- |
-| `SessionStart` | Commits the vault, consumes any handoff, injects this project's memory, links local files |
-| `SessionEnd`   | Triggers the sweep, then commits the vault                                                |
+| `SessionStart` | Commits and syncs the vault, consumes any handoff, injects memory, links local files      |
+| `SessionEnd`   | Triggers the sweep, then commits the vault and starts a sync                              |
 | `PreCompact`   | Triggers the sweep before compaction discards the context it reads                        |
 
 ### SessionStart
 
 The hook commits whatever the last session and any hand edits left in the vault, so the
-vault's history is never more than one session behind its files. Then it runs
+vault's history is never more than one session behind its files. If `vault.sync` is on,
+the hook then syncs the vault with its remote, so the memory it injects includes the pages
+your other machines wrote. [Syncing the vault between machines](#syncing-the-vault-between-machines)
+describes the sync. Then it runs
 `sessionmemory inject` for the current directory and returns the block as additional
 context. It also records two things the sweep cannot recover later: the transcript path,
 so the sweep finds it after a `/clear`, and the commit the repository was on, so the
@@ -119,10 +122,11 @@ the sweep at the end of the session will find none either:
 No vault is reachable, so this session has no memory and nothing it does will be recorded. Set SESSIONMEMORY_VAULT to the vault directory, or set root under [vault] in ~/.claude/sessionmemory.toml, then start a new session. A variable exported in a shell profile reaches only sessions launched from a shell that sourced it.
 ```
 
-The hook's timeout is 110 seconds, and it budgets its own worst case: resolving the
+The hook's timeout is 240 seconds, and it budgets its own worst case: resolving the
 project root 5s, reading the head commit 5s, two version handshakes 10s, the vault commit
-45s, one registration check 5s, one registration 5s, `sessionmemory local sync` 5s, and
-`sessionmemory inject` 25s, which is 105 seconds in all. Injection reads no index and
+45s, the vault sync 130s, one registration check 5s, one registration 5s,
+`sessionmemory local sync` 5s, and `sessionmemory inject` 25s, which is 235 seconds in
+all. The sync counts only when `vault.sync` is on. Injection reads no index and
 loads no model, so a first session never waits on the embedding model download.
 
 #### Syncing local files
@@ -212,6 +216,10 @@ together: the hook calls `local sync`, which an older CLI does not have.
 The hook triggers the sweep when the sweep is enabled, then commits the vault whether or
 not the sweep ran. A session that recorded nothing still lands any outstanding change.
 
+If `vault.sync` is on, the sync runs in the background and never inside the hook's time
+limit. A sweep worker syncs after its own commit. If no sweep started, the hook starts a
+background sync of its own.
+
 Claude Code gives all SessionEnd hooks together 1.5 seconds by default, and a plugin
 cannot raise that limit. The hook runs in about a third of a second, but a slow
 first start can go over the limit. Claude Code then stops the hook and prints
@@ -290,6 +298,62 @@ project's sweep still runs logs `commit skipped: another sweep in progress`, so 
 sweeps finish at the same moment both may skip, and the next hook commits what they left.
 Two hooks reaching git at the same moment race on git's own `index.lock`, and the loser
 skips. In every case the next hook commits what was left behind.
+
+### Syncing the vault between machines
+
+If you use one vault on several machines, turn on `vault.sync` in
+`~/.claude/sessionmemory.toml`:
+
+```toml
+[vault]
+sync = true
+```
+
+The hooks then keep each machine's vault in step with the vault's git remote:
+
+- At session start, after the commit, the hook fetches the remote. If the remote has
+  commits that this machine does not have, the hook rebases this machine's commits onto
+  them. Then it pushes.
+- After a sweep, the sweep worker syncs the same way if this machine has commits to push.
+- At session end, if no sweep started, the hook starts the same sync in the background if
+  this machine has commits to push.
+
+The sync never forces a push and never writes a merge commit. It rebases only commits
+that are not on the remote yet. The rebase runs in a temporary copy outside the vault, so
+a rebase that fails leaves the vault's files as they were. A page that is not committed
+yet stays as it is. If a pulled commit changes that page, the sync waits for a later
+session.
+
+A vault with no remote is not synced, even with the setting on. The branch must also
+track a remote branch, as it does after a `git clone` or a `git push -u`.
+
+The sync skips a run, and the next session tries again, in these cases:
+
+- Another sync, a sweep, or a CLI command that writes the project registry is running
+  on this machine.
+- A file that the pull changes has an edit that is not committed.
+- Another session committed to the vault while the sync ran.
+- A merge, rebase, cherry-pick, or revert is in progress, or `HEAD` is detached.
+- The vault is a folder inside a larger repository.
+
+A push that the remote rejects because another machine pushed first is not an error.
+The next sync rebases onto that push and tries again.
+
+If both machines changed the same lines of one file, the rebase stops. The vault stays
+as it was, and the next session starts with a notice:
+
+```text
+Vault sync stopped: rebasing onto the remote conflicts in projects/invoice-api/backlog.md. Fix it with git in ~/vault; the next session resumes syncing.
+```
+
+The same notice appears when the remote cannot be reached, when credentials are
+missing, when an untracked file is in the way of a pulled file, or when the branch tracks
+no remote branch. The sync turns off git's password prompts and Git Credential Manager's
+dialogs, and runs `ssh` in batch mode, so missing credentials fail at once. If you set
+your own `GIT_SSH_COMMAND` or `core.sshCommand`, the sync uses it as it is. In that case,
+make sure that it cannot prompt. To resolve a conflict, run
+`git pull --rebase` in the vault, fix the file, and continue the rebase. The next
+session pushes the result.
 
 ## The sweep's four jobs
 
@@ -443,7 +507,9 @@ you run `/compact`.
 ## Settings
 
 Settings live in `sessionmemory.toml`. Two files are read, and the later one wins per
-key: `~/.claude/sessionmemory.toml`, then `<project>/.claude/sessionmemory.toml`.
+key: `~/.claude/sessionmemory.toml`, then `<project>/.claude/sessionmemory.toml`. The
+exception is `vault.sync`, which only the first file sets, because every project shares
+one vault.
 Every key is optional, and omitting the file uses the defaults below. A file that cannot
 be read or parsed is ignored with a warning, so a broken configuration never wedges a
 session.
@@ -451,6 +517,7 @@ session.
 | Key                       | Default                                  | What it does                                                                              |
 | ------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `vault.root`              | unset                                    | Where the vault is, for the hooks and the CLI, when `SESSIONMEMORY_VAULT` is not exported |
+| `vault.sync`              | `false`                                  | Set true to pull and push the vault with its git remote; read from the global file only   |
 | `inject.enabled`          | `true`                                   | Set false to stop memory injection at session start                                       |
 | `sweep.enabled`           | `true`                                   | Set false to stop the end-of-session pass                                                 |
 | `sweep.model`             | `claude-sonnet-4-6`                      | The model the pass runs on                                                                |
@@ -560,6 +627,13 @@ The log rotates at 1 MB with two backups kept, so it holds weeks of ordinary use
 2026-09-07 12:58:27 INFO  [sessionend  ] invoice-api: sweep skipped: below threshold (exchanges 4/10, user messages 2/3, user chars 59/400) (session=05ecdee7)
 2026-09-07 12:58:27 INFO  [sessionend  ] invoice-api: commit skipped: clean (session=05ecdee7)
 ```
+
+**A session starts with "Vault sync stopped".** The vault on this machine and its remote
+both changed the same file, or the remote cannot be reached. The notice names the files or
+the error. The hooks log has the same reason on the `started` line, after `sync failed:`,
+or `sync skipped: no upstream` when the branch tracks no remote branch.
+[Syncing the vault between machines](#syncing-the-vault-between-machines) describes how to
+resolve a conflict.
 
 **A session starts with no memory.** If it started with the "No vault is reachable" hint,
 the hook is not finding the vault root. A `SESSIONMEMORY_VAULT` exported from a shell

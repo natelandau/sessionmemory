@@ -14,45 +14,28 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sessionhooks import log as log_mod  # ty: ignore[unresolved-import]
+from sessionhooks import locks as locks_mod  # ty: ignore[unresolved-import]
 from sessionhooks import sweep as sweep_mod  # ty: ignore[unresolved-import]
-from sessionhooks.commit import CommitOutcome  # ty: ignore[unresolved-import]
+from sessionhooks.commit import CommitOutcome, commit_vault  # ty: ignore[unresolved-import]
 from sessionhooks.config import SessionMemoryConfig  # ty: ignore[unresolved-import]
 from sessionhooks.guard import WriteGuard  # ty: ignore[unresolved-import]
+from sessionhooks.locks import Lock, any_in_progress, in_progress  # ty: ignore[unresolved-import]
 from sessionhooks.runner import LOG_TITLE_ENV, RunResult  # ty: ignore[unresolved-import]
 from sessionhooks.snapshot import Changes  # ty: ignore[unresolved-import]
 from sessionhooks.store import LOCK_NAME, Store, state_root  # ty: ignore[unresolved-import]
-from sessionhooks.sweep import (  # ty: ignore[unresolved-import]
-    Lock,
-    Sweep,
-    SweepJob,
-    Target,
-    any_in_progress,
-    in_progress,
-)
+from sessionhooks.sweep import Sweep, SweepJob, Target  # ty: ignore[unresolved-import]
 from sessionhooks.vaultcli import WORKER_CLI_TIMEOUT, Lookup  # ty: ignore[unresolved-import]
 
 from sessionmemory.lib.frontmatter import serialize
 from tests._env import clean_environ
+from tests.plugin._git_factory import git, remote_with_clones
 from tests.plugin._store_factory import store_at
-from tests.plugin.conftest import hooks_log_text
+from tests.plugin.conftest import capture_hooks_log, hooks_log_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from pytest_mock import MockerFixture
-
-
-def _capture_log(tmp_path: Path) -> Path:
-    """Point the hooks log at tmp_path and return the XDG state home it writes under."""
-    log_mod.configure(
-        "sessionend",
-        config=SessionMemoryConfig(),
-        env={"XDG_STATE_HOME": str(tmp_path / "xdg")},
-        project="demo",
-        session_id="sess-123",
-    )
-    return tmp_path / "xdg"
 
 
 class _FakeRunner:
@@ -231,7 +214,7 @@ def test_lock_names_the_error_when_its_directory_cannot_be_made(tmp_path: Path) 
 def test_lock_names_a_flock_failure_that_is_not_contention(tmp_path: Path, mocker) -> None:
     """Verify only EWOULDBLOCK means held; any other flock error is recorded as a failure."""
     mocker.patch.object(
-        sweep_mod.fcntl,
+        locks_mod.fcntl,
         "flock",
         autospec=True,
         side_effect=OSError(errno.ENOLCK, "No locks available"),
@@ -277,7 +260,7 @@ def test_run_job_gives_up_at_once_when_the_lock_is_unavailable(
 ) -> None:
     """Verify a lock that fails for a reason other than contention ends the wait immediately."""
     # Given a lock file that cannot be opened
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = _job_store(tmp_path)
     store.lock_path.touch()
     _deny_open(monkeypatch, store.lock_path)
@@ -306,7 +289,7 @@ def test_run_job_stops_waiting_when_the_lock_becomes_unavailable(
 ) -> None:
     """Verify a queued worker stops polling once the lock fails for a reason other than contention."""
     # Given a lock another worker holds, whose file stops opening while this one waits
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = _job_store(tmp_path)
     held = Lock(store.lock_path)
     assert held.acquire() is True
@@ -487,7 +470,7 @@ def _manual_sweep_turn() -> list[dict]:
 def test_gate_skips_a_session_already_swept_by_hand(tmp_path: Path) -> None:
     """Verify a finished manual sweep leaves only the short tail after it to judge."""
     # Given a long session, a finished manual sweep, then one more exchange
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = store_at(tmp_path)
     t_file = tmp_path / "swept.jsonl"
     entries = [*_meaningful(20), *_manual_sweep_turn(), _user("thanks"), _assistant("bye")]
@@ -521,7 +504,7 @@ def test_gate_sweeps_only_the_work_after_a_manual_sweep(tmp_path: Path) -> None:
 
 def test_run_job_without_a_runner_is_skipped(tmp_path: Path) -> None:
     """Verify a sweep built only to compose a prompt never runs a job."""
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     sweep = Sweep(store_at(tmp_path), SessionMemoryConfig())
 
     assert sweep._run_job(_job(cwd=str(tmp_path))) == []
@@ -530,7 +513,7 @@ def test_run_job_without_a_runner_is_skipped(tmp_path: Path) -> None:
 
 def test_gate_logs_a_below_threshold_skip_with_every_count(tmp_path: Path) -> None:
     """Verify a skipped session explains itself: each measure against its floor."""
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = store_at(tmp_path)
     t_file = tmp_path / "sparse.jsonl"
     _write_transcript(t_file, [_user("hi"), _assistant("yo")])
@@ -545,7 +528,7 @@ def test_gate_logs_a_below_threshold_skip_with_every_count(tmp_path: Path) -> No
 
 def test_gate_logs_a_missing_transcript(tmp_path: Path) -> None:
     """Verify a session with no transcript path and no saved pointer is named as such."""
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     sweep = Sweep(store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]))
     sweep._gate({"cwd": str(tmp_path), "transcript_path": ""})
     assert "sweep skipped: no transcript" in hooks_log_text(hooks_log)
@@ -727,12 +710,13 @@ def test_trigger_spawns_the_detached_worker_when_the_gate_yields_a_job(tmp_path:
     _write_transcript(t_file, entries)
     sweep = Sweep(store, SessionMemoryConfig(min_exchanges=5), _FakeRunner([]))
     spawned: list[SweepJob] = []
-    sweep._spawn_detached = spawned.append  # type: ignore[method-assign]
+    sweep._spawn_detached = lambda job: spawned.append(job) or True  # type: ignore[method-assign]
 
     # When triggering
-    sweep.trigger({"cwd": str(tmp_path), "transcript_path": str(t_file)})
+    started = sweep.trigger({"cwd": str(tmp_path), "transcript_path": str(t_file)})
 
-    # Then the gated job was handed to the spawn step
+    # Then the gated job was handed to the spawn step, and the caller learns a worker started
+    assert started is True
     assert len(spawned) == 1
     assert spawned[0].cwd == str(tmp_path)
 
@@ -747,7 +731,7 @@ def test_trigger_never_raises_when_the_gate_itself_blows_up(
     """
     # Given a rich transcript that would otherwise gate through, an internal
     # failure inside _gate, and _spawn_detached spied on so nothing forks
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = store_at(tmp_path)
     entries = _meaningful(6)
     t_file = tmp_path / "rich.jsonl"
@@ -762,9 +746,10 @@ def test_trigger_never_raises_when_the_gate_itself_blows_up(
     monkeypatch.setattr(sweep_mod.transcript, "window_since_boundary", _raise)
 
     # When triggering
-    sweep.trigger({"cwd": str(tmp_path), "transcript_path": str(t_file)})  # must not raise
+    started = sweep.trigger({"cwd": str(tmp_path), "transcript_path": str(t_file)})
 
-    # Then no worker is spawned
+    # Then no worker is spawned, and the caller is told so
+    assert started is False
     spawn.assert_not_called()
     assert "sweep gate failed" in hooks_log_text(hooks_log)
     assert "Traceback" in hooks_log_text(hooks_log)
@@ -1577,7 +1562,7 @@ def test_decode_double_quoted_handles_each_escape(escape: str, char: str) -> Non
 def test_run_job_clean_write_logs_and_releases_lock(tmp_path: Path) -> None:
     """Verify run_job validates writes, commits, logs, and releases the lock on a clean run."""
     # Given a store with a clean target file
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = _job_store(tmp_path)
     vault_target = _target_at(tmp_path / "vault")
     written = vault_target.project_dir / "memory.md"
@@ -1729,7 +1714,7 @@ def test_run_job_returns_empty_and_releases_lock_when_the_agent_run_itself_raise
 def test_run_job_waits_for_a_held_lock_then_runs(tmp_path: Path) -> None:
     """Verify a sweep queued behind another waits for its lock, then runs."""
     # Given another sweep holding the lock, released during the first wait
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = _job_store(tmp_path)
     held = Lock(store.lock_path)
     assert held.acquire() is True
@@ -1805,7 +1790,7 @@ def test_run_job_gives_up_after_the_queue_wait(
     """Verify a sweep whose lock never frees gives up after the queue wait and never runs."""
     # Given a lock held for the whole run and a short queue wait
     monkeypatch.setattr(sweep_mod, "queue_wait", lambda _config: 10.0)
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = _job_store(tmp_path)
     held = Lock(store.lock_path)
     assert held.acquire() is True
@@ -1870,7 +1855,7 @@ def test_render_inlines_capture_criteria() -> None:
 
 def test_run_job_logs_a_successful_sweep_under_the_worker_name(tmp_path: Path) -> None:
     """Verify the worker relabels itself `sweep` and reports the files and the commit."""
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = store_at(tmp_path)
     target = _target_at(tmp_path / "vault")
     written = target.logs_dir / "note.md"
@@ -1903,7 +1888,7 @@ def test_run_job_logs_a_failed_sweep_with_the_exit_code_and_stderr(tmp_path: Pat
                 stderr="claude CLI not found",
             )
 
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     sweep = Sweep(
         store_at(tmp_path),
         SessionMemoryConfig(),
@@ -1933,7 +1918,7 @@ def test_run_job_logs_the_result_text_of_a_failed_run(tmp_path: Path) -> None:
                 stderr="⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY is set",
             )
 
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     sweep = Sweep(
         store_at(tmp_path),
         SessionMemoryConfig(),
@@ -1953,7 +1938,7 @@ def _failed_run_log(tmp_path: Path, *, text: str, stderr: str, session: str) -> 
         ) -> RunResult:
             return RunResult(success=False, exit_code=1, changed_files=[], text=text, stderr=stderr)
 
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     sweep = Sweep(
         store_at(tmp_path),
         SessionMemoryConfig(),
@@ -1996,7 +1981,7 @@ def test_run_job_logs_what_a_failed_run_wrote_and_committed(tmp_path: Path) -> N
             self.page.write_text("no frontmatter\n", encoding="utf-8")
             return RunResult(success=False, exit_code=2, changed_files=[], text="", stderr="")
 
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     target = _target_at(tmp_path / "vault")
     page = target.learnings_dir / "half-done.md"
     sweep = Sweep(
@@ -2015,7 +2000,7 @@ def test_run_job_logs_what_a_failed_run_wrote_and_committed(tmp_path: Path) -> N
 
 def test_run_job_without_a_vault_logs_the_skip(tmp_path: Path) -> None:
     """Verify an unreachable vault leaves a trace rather than a session vanishing silently."""
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     sweep = Sweep(store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]))
     sweep._run_job(SweepJob(window=[], cwd=str(tmp_path), session_id="sess-novault"))
     assert (
@@ -2026,7 +2011,7 @@ def test_run_job_without_a_vault_logs_the_skip(tmp_path: Path) -> None:
 
 def test_run_job_records_the_decline_when_the_model_found_nothing(tmp_path: Path) -> None:
     """Verify a model that chose not to record is logged as a success that wrote nothing."""
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     sweep = Sweep(
         store_at(tmp_path),
         SessionMemoryConfig(),
@@ -2051,7 +2036,7 @@ def test_run_job_logs_a_crash_inside_the_worker(tmp_path: Path) -> None:
             message = "kaboom"
             raise RuntimeError(message)
 
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     sweep = Sweep(
         store_at(tmp_path),
         SessionMemoryConfig(),
@@ -2083,7 +2068,7 @@ def test_run_job_scrubs_a_file_written_through_bash(tmp_path: Path) -> None:
 
 def test_run_job_reports_created_modified_and_deleted(tmp_path: Path) -> None:
     """Verify the result line counts each kind of change and a deletion is noted, not undone."""
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = _job_store(tmp_path)
     target = _target_at(tmp_path / "vault")
     edited = target.learnings_dir / "edited.md"
@@ -2229,7 +2214,7 @@ def test_run_job_log_command_omits_what_the_session_lacks(tmp_path: Path) -> Non
 def test_run_job_does_not_record_a_productive_sweep_as_empty(tmp_path: Path) -> None:
     """Verify an ordinary sweep is never mislabelled as having recorded nothing."""
     # Given a model that wrote a log and said so
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = store_at(tmp_path)
     sweep = Sweep(
         store,
@@ -2250,7 +2235,7 @@ def test_run_job_ignores_the_sentinel_when_the_model_actually_wrote(tmp_path: Pa
     the final text of a run that did its job.
     """
     # Given a model that wrote a note and still echoed the sentinel
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = store_at(tmp_path)
     target = _target_at(tmp_path / "vault")
     written = target.project_dir / "note.md"
@@ -2338,7 +2323,7 @@ def test_run_sweep_reuses_a_store_the_caller_already_resolved(
     root = tmp_path / "vault-root"
     (root / "_system").mkdir(parents=True)
     (root / "_system" / "vault.toml").write_text("", encoding="utf-8")
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = store_at(tmp_path)
     monkeypatch.setattr(sweep_mod.Store, "for_cwd", staticmethod(_resolved_twice))
     # When the sweep runs with that store passed straight through
@@ -2363,7 +2348,7 @@ def test_run_sweep_reuses_a_config_the_caller_already_loaded(
     # Given a config the caller already loaded, and SessionMemoryConfig.load wired
     # to fail if called again
     monkeypatch.setattr(sweep_mod.SessionMemoryConfig, "load", staticmethod(_loaded_twice))
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     store = store_at(tmp_path)
     # When the sweep runs with that config passed straight through
     sweep_mod.run_sweep(
@@ -2390,7 +2375,7 @@ def test_run_sweep_chooses_no_cli_before_the_gate(
     (root / "_system").mkdir(parents=True)
     (root / "_system" / "vault.toml").write_text("", encoding="utf-8")
     monkeypatch.setattr(sweep_mod.VaultCLI, "for_root", classmethod(_handshake))
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     # When the sweep gates a session with no transcript
     sweep_mod.run_sweep(
         {"cwd": str(tmp_path), "transcript_path": ""},
@@ -2451,7 +2436,7 @@ def test_run_job_logs_the_skip_reason(tmp_path: Path) -> None:
         def project_lookup(self, *, cwd: Path, env: dict, timeout: int) -> Lookup:
             return Lookup(None, "project timed out after 120s")
 
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
     sweep = Sweep(
         store_at(tmp_path),
         SessionMemoryConfig(),
@@ -2468,16 +2453,17 @@ def test_run_sweep_skips_before_gating_when_there_is_no_vault(
     """Verify a vault-less session logs the skip and never gates or spawns a worker."""
     spawned: list[object] = []
     monkeypatch.setattr(sweep_mod.Sweep, "_spawn_detached", lambda self, job: spawned.append(job))
-    hooks_log = _capture_log(tmp_path)
+    hooks_log = capture_hooks_log(tmp_path)
 
     # When the sweep runs with nothing naming a vault
-    sweep_mod.run_sweep(
+    started = sweep_mod.run_sweep(
         {"cwd": str(tmp_path), "transcript_path": "x.jsonl"},
         env={"XDG_STATE_HOME": str(tmp_path / "state")},
     )
 
     # Then it logs why and never reaches the gate or the worker
     assert "sweep skipped: no vault" in hooks_log_text(hooks_log)
+    assert started is False
     assert spawned == []
 
 
@@ -2600,193 +2586,6 @@ def test_no_existing_log_reads_as_empty(sweep_factory, tmp_path):
     (tmp_path / "logs").mkdir()
 
     assert sweep_factory()._existing_log(_target_at(tmp_path), "abc") == ""
-
-
-# ---------------------------------------------------------------------------
-# Sweep._redirect_stdio (best-effort IO, must never raise)
-# ---------------------------------------------------------------------------
-
-
-def test_redirect_stdio_points_stdio_at_sweep_out(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify the daemon's stdio is redirected to sweep.out rather than the hook's own stdout.
-
-    os.dup2 is replaced with a recorder: calling it for real here would
-    redirect this very test process's stdio, corrupting pytest's own output.
-    """
-    # Given os.dup2 replaced with a recorder
-    store = store_at(tmp_path)
-    sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]))
-    dup_calls: list[tuple[int, int]] = []
-    monkeypatch.setattr(os, "dup2", lambda src, dst: dup_calls.append((src, dst)))
-
-    # When redirecting stdio
-    sweep._redirect_stdio()
-
-    # Then fds 0, 1, and 2 are redirected and sweep.out is created
-    assert [dst for _src, dst in dup_calls] == [0, 1, 2]
-    assert (store.state_dir / "sweep.out").exists()
-
-
-def test_redirect_stdio_swallows_an_os_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify a state dir that cannot be created leaves the redirect a no-op, not a crash."""
-    # Given a plain file occupying the state dir's own path, so mkdir fails,
-    # and os.dup2 spied on so a real redirect would be caught
-    store = store_at(tmp_path)
-    blocker = store.state_dir
-    blocker.parent.mkdir(parents=True, exist_ok=True)
-    blocker.write_text("blocker", encoding="utf-8")
-    sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]))
-    dup_calls: list[tuple[int, int]] = []
-    monkeypatch.setattr(os, "dup2", lambda src, dst: dup_calls.append((src, dst)))
-
-    # When redirecting stdio
-    sweep._redirect_stdio()  # must not raise
-
-    # Then nothing was created and stdio was never touched
-    assert not (store.state_dir / "sweep.out").exists()
-    assert dup_calls == []
-
-
-# ---------------------------------------------------------------------------
-# Sweep._spawn_detached (double-fork daemonization, os.fork/_exit fully mocked)
-# ---------------------------------------------------------------------------
-
-
-class _ExitCalled(Exception):  # noqa: N818
-    """Stands in for os._exit, which never returns, so a mock must not either."""
-
-    def __init__(self, code: int) -> None:
-        super().__init__(code)
-        self.code = code
-
-
-def _mock_exit(monkeypatch: pytest.MonkeyPatch) -> None:
-    def _exit(code: int) -> None:
-        raise _ExitCalled(code)
-
-    monkeypatch.setattr(os, "_exit", _exit)
-
-
-def test_spawn_detached_skips_when_the_first_fork_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify a fork failure is treated like any other unavailable resource: skip, don't block."""
-    # Given os.fork forced to always fail
-    hooks_log = _capture_log(tmp_path)
-    store = store_at(tmp_path)
-    sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]))
-
-    def _raise() -> None:
-        message = "cannot fork"
-        raise OSError(message)
-
-    monkeypatch.setattr(os, "fork", _raise)
-
-    # When spawning the detached worker
-    sweep._spawn_detached(_job(cwd=str(tmp_path)))
-
-    # Then the sweep is skipped and says so
-    assert "sweep skipped: fork failed" in hooks_log_text(hooks_log)
-
-
-def test_spawn_detached_parent_reaps_the_intermediate_child(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify the calling process (the hook) reaps its child and returns without blocking."""
-    # Given os.fork reporting a positive pid, as the parent branch sees it
-    waited: list[tuple[int, int]] = []
-    monkeypatch.setattr(os, "fork", lambda: 4242)
-    monkeypatch.setattr(os, "waitpid", lambda pid, opts: waited.append((pid, opts)) or (pid, 0))
-    store = store_at(tmp_path)
-    sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]))
-
-    # When spawning the detached worker
-    sweep._spawn_detached(_job(cwd=str(tmp_path)))
-
-    # Then the parent reaps the intermediate child
-    assert waited == [(4242, 0)]
-
-
-def test_spawn_detached_intermediate_child_exits_when_the_second_fork_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify an intermediate child that cannot fork the daemon exits cleanly."""
-    # Given the first fork landing in the intermediate child, and the second
-    # fork forced to fail
-    store = store_at(tmp_path)
-    sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]))
-    calls = {"n": 0}
-
-    def _fork() -> int:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return 0  # the intermediate child
-        message = "cannot fork"
-        raise OSError(message)
-
-    monkeypatch.setattr(os, "fork", _fork)
-    monkeypatch.setattr(os, "setsid", lambda: None)
-    _mock_exit(monkeypatch)
-
-    # When spawning the detached worker
-    with pytest.raises(_ExitCalled) as excinfo:
-        sweep._spawn_detached(_job(cwd=str(tmp_path)))
-
-    # Then the intermediate child exits cleanly
-    assert excinfo.value.code == 0
-
-
-def test_spawn_detached_intermediate_child_exits_after_a_successful_second_fork(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify the intermediate child exits once the daemon (grandchild) is forked off."""
-    # Given the first fork landing in the intermediate child and the second
-    # fork succeeding with a real grandchild pid
-    calls = {"n": 0}
-
-    def _fork() -> int:
-        calls["n"] += 1
-        return 0 if calls["n"] == 1 else 999
-
-    monkeypatch.setattr(os, "fork", _fork)
-    monkeypatch.setattr(os, "setsid", lambda: None)
-    _mock_exit(monkeypatch)
-    store = store_at(tmp_path)
-    sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]))
-
-    # When spawning the detached worker
-    with pytest.raises(_ExitCalled) as excinfo:
-        sweep._spawn_detached(_job(cwd=str(tmp_path)))
-
-    # Then the intermediate child exits cleanly
-    assert excinfo.value.code == 0
-
-
-def test_spawn_detached_grandchild_runs_the_job_then_exits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify the daemon (both forks returning 0) redirects stdio, runs the job, then exits."""
-    # Given both forks landing in the child branch, so this call is the daemon itself
-    monkeypatch.setattr(os, "fork", lambda: 0)
-    monkeypatch.setattr(os, "setsid", lambda: None)
-    _mock_exit(monkeypatch)
-    store = store_at(tmp_path)
-    sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]))
-    ran: list[str] = []
-    monkeypatch.setattr(sweep, "_redirect_stdio", lambda: ran.append("redirect"))
-    monkeypatch.setattr(sweep, "_run_job", lambda job: ran.append("run"))
-
-    # When spawning the detached worker
-    with pytest.raises(_ExitCalled) as excinfo:
-        sweep._spawn_detached(_job(cwd=str(tmp_path)))
-
-    # Then stdio is redirected, the job runs, and the daemon exits cleanly
-    assert ran == ["redirect", "run"]
-    assert excinfo.value.code == 0
 
 
 class _CwdCheckingRunner:
@@ -3418,3 +3217,70 @@ def test_local_md_restore_that_raises_names_the_saved_copy(tmp_path: Path, monke
     assert local_md.read_text(encoding="utf-8") == "edited\n"
     note = next(n for n in notes if n.startswith("malformed-unremovable: "))
     assert str(saved[0]) in note
+
+
+class _CommittingVault(_FakeVault):
+    """A fake vault whose commit is the real one, for cases that need real git history."""
+
+    def commit(self, *, env: dict, note: str = "") -> CommitOutcome:
+        self.notes.append(note)
+        return commit_vault(self.root, env=env, timeout=5, note=note)
+
+
+@pytest.mark.parametrize("sync_on", [True, False], ids=["sync-on", "sync-off"])
+def test_sweep_worker_pushes_its_commit_only_when_sync_is_on(
+    tmp_path: Path, *, sync_on: bool
+) -> None:
+    """Verify a finished sweep sends its pages to the vault's remote when sync is on."""
+    # Given a vault cloned from a remote, holding a page the sweep wrote
+    remote, (root,) = remote_with_clones(tmp_path / "git", "vault")
+    target = _target_at(root)
+    (target.learnings_dir / "new.md").write_text("# New\n", encoding="utf-8")
+    env = {**clean_environ(), "XDG_STATE_HOME": str(tmp_path / "xdg")}
+    store = Store(key="k", state_dir=_project_lock(env, "self").parent)
+    sweep = Sweep(
+        store,
+        SessionMemoryConfig(vault_sync=sync_on),
+        _FakeRunner([]),
+        _CommittingVault(target, root=root),
+        env=env,
+    )
+
+    # When the worker runs
+    sweep._run_job(SweepJob(window=[], cwd=str(tmp_path), session_id=""))
+
+    # Then the remote holds the sweep's commit only when sync is on
+    pushed = git("rev-parse", "HEAD", cwd=remote) == git("rev-parse", "HEAD", cwd=root)
+    assert pushed is sync_on
+
+
+class _UnregisteredCommittingVault(_CommittingVault):
+    """A real git vault whose project lookup fails, so the worker skips before its own commit."""
+
+    def project_lookup(self, *, cwd: Path, env: dict, timeout: int) -> Lookup:
+        return Lookup(None, reason="project not registered")
+
+
+def test_a_worker_that_skips_its_sweep_still_pushes_the_session_commit(tmp_path: Path) -> None:
+    """Verify the session's commit still leaves the machine when the spawned worker stops early.
+
+    SessionEnd starts no sync of its own once a worker is spawned, so the worker owes one.
+    """
+    # Given a vault cloned from a remote, already holding the session's unpushed commit
+    remote, (root,) = remote_with_clones(tmp_path / "git", "vault")
+    git("commit", "-q", "--allow-empty", "-m", "session end commit", cwd=root)
+    env = {**clean_environ(), "XDG_STATE_HOME": str(tmp_path / "xdg")}
+    store = Store(key="k", state_dir=_project_lock(env, "self").parent)
+    sweep = Sweep(
+        store,
+        SessionMemoryConfig(vault_sync=True),
+        _FakeRunner([]),
+        _UnregisteredCommittingVault(_target_at(root), root=root),
+        env=env,
+    )
+
+    # When the worker runs and finds its project unregistered
+    sweep._run_job(SweepJob(window=[], cwd=str(tmp_path), session_id=""))
+
+    # Then the remote still holds the session's commit
+    assert git("rev-parse", "HEAD", cwd=remote) == git("rev-parse", "HEAD", cwd=root)

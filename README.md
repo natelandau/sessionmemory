@@ -104,7 +104,10 @@ mistake, the first page written scatters a `projects/` tree into it.
 
 Nothing commits the vault on a timer. The plugin commits it when a session starts and
 again when a session ends, so a page reaches git within the session that wrote it.
-Pushing that history to a remote stays yours to do.
+Pushing that history to a remote stays yours to do, unless you turn on `vault.sync`. With
+that setting, the plugin pulls and pushes the vault each session, so every machine you use
+sees the same memory. See
+[Syncing the vault between machines](docs/plugin.md#syncing-the-vault-between-machines).
 
 > **Note:** To bring an existing directory of notes under the CLI, run
 > `sessionmemory init --force ~/repos/my-vault` once. `--force` means only that the

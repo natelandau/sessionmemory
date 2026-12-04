@@ -17,6 +17,8 @@ _HOOKS = Path(__file__).resolve().parents[2] / "hooks"
 if str(_HOOKS) not in sys.path:
     sys.path.insert(0, str(_HOOKS))
 
+from sessionhooks import log as hooks_log  # noqa: E402  # ty: ignore[unresolved-import]
+from sessionhooks.config import SessionMemoryConfig  # noqa: E402  # ty: ignore[unresolved-import]
 from sessionhooks.log import LOG_NAME  # noqa: E402  # ty: ignore[unresolved-import]
 from sessionhooks.store import PLUGIN_NS  # noqa: E402  # ty: ignore[unresolved-import]
 
@@ -49,3 +51,16 @@ def hooks_log_text(state_home: Path) -> str:
     """Everything written to the shared hooks log under `state_home`, or "" if none exists."""
     path = state_home / PLUGIN_NS / LOG_NAME
     return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def capture_hooks_log(tmp_path: Path) -> Path:
+    """Point the hooks log at tmp_path and return the XDG state home it writes under."""
+    state_home = tmp_path / "xdg"
+    hooks_log.configure(
+        "sessionend",
+        config=SessionMemoryConfig(),
+        env={"XDG_STATE_HOME": str(state_home)},
+        project="demo",
+        session_id="sess-123",
+    )
+    return state_home

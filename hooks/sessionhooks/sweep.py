@@ -16,7 +16,6 @@ boundary fails open so a sweep never wedges the session.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -28,11 +27,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sessionhooks import log, snapshot, transcript
+from sessionhooks import daemon, log, snapshot, transcript
 from sessionhooks.config import SessionMemoryConfig
 from sessionhooks.guard import Target, WriteGuard
+from sessionhooks.locks import Lock, any_in_progress
 from sessionhooks.runner import LOG_TITLE_ENV, ClaudeRunner
-from sessionhooks.store import LOCK_NAME, Store, git_safe_env, state_root
+from sessionhooks.store import Store, git_safe_env
+from sessionhooks.sync import sync_vault
 from sessionhooks.vaultcli import ROOT_ENV, WORKER_CLI_TIMEOUT, VaultCLI
 
 if TYPE_CHECKING:
@@ -75,92 +76,6 @@ class SweepJob:
     transcript_path: str = ""
     session_url: str = ""
     started: str = ""
-
-
-class Lock:
-    """A per-project single-worker lock held as a kernel `flock`; every operation fails open.
-
-    Two invariants make it safe without any stale-lock recovery. The kernel drops
-    the lock when the holding process exits, however it exits, so a crashed worker
-    never wedges the next one. The file is never deleted: a worker that unlinked it
-    while another waited would let a third lock a fresh file at the same path, and
-    two workers would then each hold "the" lock.
-
-    `acquire` returns False both when another process holds the lock and when the
-    lock cannot be taken at all. `error` tells the two apart: it is empty after
-    contention and names the failure otherwise, since waiting on a lock file that
-    cannot be opened would never end.
-    """
-
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.error = ""
-        self._fd: int | None = None
-
-    def acquire(self) -> bool:
-        """Take the lock without blocking; False when held elsewhere or unavailable."""
-        self.error = ""
-        if self._fd is not None:
-            return True
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
-        except OSError as exc:
-            self.error = str(exc)
-            return False
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            os.close(fd)
-            return False
-        except OSError as exc:
-            os.close(fd)
-            self.error = str(exc)
-            return False
-        self._fd = fd
-        return True
-
-    def release(self) -> None:
-        """Drop the lock if this object holds it; never raises and never unlinks the file."""
-        fd, self._fd = self._fd, None
-        if fd is not None:
-            with contextlib.suppress(OSError):
-                os.close(fd)
-
-
-def _held(path: Path) -> bool:
-    """Report whether some process holds the lock at `path` right now.
-
-    A lock that cannot be probed reads as free: the caller is deciding whether to
-    commit, and a lock file nobody can open would otherwise block every commit.
-    """
-    if not path.exists():
-        return False
-    probe = Lock(path)
-    if probe.acquire():
-        probe.release()
-        return False
-    return not probe.error
-
-
-def in_progress(store: Store) -> bool:
-    """Report whether a sweep worker holds this project's lock right now."""
-    return _held(store.lock_path)
-
-
-def any_in_progress(env: Mapping[str, str], *, except_path: Path | None = None) -> bool:
-    """Report whether any project's sweep worker on this machine holds its lock.
-
-    A vault commit stages the whole vault, so committing while any sweep runs would
-    capture that sweep's writes before it scrubs and shape-checks them. `except_path`
-    lets a worker ask about every sweep but its own.
-    """
-    try:
-        locks = sorted(state_root(env).glob(f"*/{LOCK_NAME}"))
-    except OSError:
-        return False
-    excluded = except_path.resolve() if except_path is not None else None
-    return any(_held(path) for path in locks if path.resolve() != excluded)
 
 
 def queue_wait(config: SessionMemoryConfig) -> float:
@@ -391,12 +306,18 @@ class Sweep:
         self.env = env if env is not None else os.environ
         self.sleep = sleep
 
-    def trigger(self, event: dict[str, Any]) -> None:
-        """Gate the sweep and, if worthwhile, spawn the detached worker. Never raises."""
+    def trigger(self, event: dict[str, Any]) -> bool:
+        """Gate the sweep and, if worthwhile, spawn the detached worker. Never raises.
+
+        Returns:
+            bool: True only when a worker was spawned, so a caller can tell whether that
+                worker will follow up on the vault after the hook returns.
+        """
         with contextlib.suppress(Exception):
             job = self._gate(event)
             if job is not None:
-                self._spawn_detached(job)
+                return self._spawn_detached(job)
+        return False
 
     def _shortfall(self, window: list[dict[str, Any]]) -> str | None:
         """Why a session is not worth any memory, or None when it clears every floor.
@@ -632,7 +553,13 @@ class Sweep:
         lock = Lock(self.store.lock_path)
         log.bind(step="sweep", session=job.session_id)
         if not self._await_lock(lock):
+            # SessionEnd left this session's sync to the worker. A sweep still holding the
+            # lock syncs when it ends; this one skips while it runs, so it never pushes that
+            # sweep's unchecked writes.
+            if clause := self._sync_clause(None):
+                _log.info("sweep not run%s", clause)
             return []
+        synced = False
         try:
             if self.vault is None and self.vault_root is not None:
                 self.vault = VaultCLI.for_root(
@@ -666,6 +593,8 @@ class Sweep:
             found = self._find_log(target, job.session_id)
             note = _log_summary(found[0]) if found else ""
             commit_clause = self._commit(note, own_lock=lock.path)
+            commit_clause += self._sync_clause(lock.path)
+            synced = True
             self._log_result(result, changes=changes, commit=commit_clause, notes=notes)
         except Exception:  # noqa: BLE001 - the detached worker must never raise
             _log.exception("sweep worker failed")
@@ -673,7 +602,23 @@ class Sweep:
         else:
             return [*notes, commit_clause]
         finally:
+            # SessionEnd starts no sync of its own once a worker spawned, so a worker that
+            # stops early still owes the session's commit one.
+            if not synced and (clause := self._sync_clause(lock.path)):
+                _log.info("sweep ended early%s", clause)
             lock.release()
+
+    def _sync_clause(self, own_lock: Path | None) -> str:
+        """Push the vault when sync is on; the outcome as a log clause with its separator.
+
+        Skips the network when nothing waits to push: the next session start pulls.
+        `own_lock` is the sweep lock this worker holds, or None when it holds none.
+        """
+        root = self.vault.root if self.vault is not None else self.vault_root
+        if not self.config.vault_sync or root is None:
+            return ""
+        synced = sync_vault(root, env=self.env, own_sweep_lock=own_lock, only_when_ahead=True)
+        return f", {synced.describe()}"
 
     def _commit(self, note: str, *, own_lock: Path) -> str:
         """Commit the vault unless another sweep is still writing; the outcome for the log.
@@ -719,58 +664,11 @@ class Sweep:
                     parts.append(f"# learnings/{f.name}\n{f.read_text(encoding='utf-8')}")
         return "\n\n".join(parts)[:max_chars]
 
-    def _redirect_stdio(self) -> None:
-        """Point the daemon's stdio at sweep.out so it never touches the hook's stdout."""
-        try:
-            self.store.state_dir.mkdir(parents=True, exist_ok=True)
-            out = os.open(
-                str(self.store.state_dir / "sweep.out"),
-                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
-                0o600,
-            )
-            null = os.open(os.devnull, os.O_RDONLY)
-            os.dup2(null, 0)
-            os.dup2(out, 1)
-            os.dup2(out, 2)
-        except OSError:
-            pass
-
-    def _spawn_detached(self, job: SweepJob) -> None:
-        """Daemonize the sweep so it outlives session teardown.
-
-        Double-fork + setsid detaches the worker into its own session; the parent
-        (the hook) reaps the intermediate child and returns immediately, so the
-        hook that triggered this never blocks on the sweep. The worker redirects
-        stdio away from the hook's stdout before running the job, since a
-        detached process still sharing the hook's stdout would corrupt whatever
-        the hook itself writes there.
-        """
-        try:
-            pid = os.fork()
-        except OSError:
-            _log.info("sweep skipped: fork failed")
-            return  # cannot fork; skip the sweep rather than block the hook
-        if pid > 0:
-            with contextlib.suppress(OSError):
-                os.waitpid(pid, 0)  # reap the intermediate child (grandchild reparents to init)
-            _log.info("sweep spawned")
-            return
-        # intermediate child
-        try:
-            os.setsid()
-            pid2 = os.fork()
-        except OSError:
-            _log.info("sweep skipped: fork failed")
-            os._exit(0)
-        if pid2 > 0:
-            os._exit(0)
-        # grandchild = the daemon
-        self._redirect_stdio()
-        try:
-            self._run_job(job)
-        except BaseException:  # noqa: BLE001 - no caller to report to  # pragma: no cover
-            _log.exception("sweep worker crashed")
-        os._exit(0)
+    def _spawn_detached(self, job: SweepJob) -> bool:
+        """Run the job in a daemon that outlives session teardown; True once it started."""
+        return daemon.detach(
+            lambda: self._run_job(job), out_path=self.store.state_dir / "sweep.out", name="sweep"
+        )
 
 
 def run_sweep(
@@ -779,8 +677,10 @@ def run_sweep(
     env: Mapping[str, str],
     store: Store | None = None,
     config: SessionMemoryConfig | None = None,
-) -> None:
+) -> bool:
     """Build the store/config/runner from the event and trigger the sweep. Never raises.
+
+    Returns True only when a sweep worker was spawned.
 
     The single wiring point both `sessionend.py` and `precompact.py` call, so the
     thin scripts don't duplicate construction.
@@ -798,7 +698,7 @@ def run_sweep(
     root = VaultCLI.locate(env=env, configured=config.vault_root)
     if root is None:
         _log.info("sweep skipped: no vault")
-        return
+        return False
     # The sweep agent runs the vault CLI itself, and the CLI reads its root only
     # from the environment. Pin the root this process resolved, or a vault found
     # via `[vault] root` in the config is invisible to every command the agent runs.
@@ -808,4 +708,4 @@ def run_sweep(
         timeout=config.sweep_timeout,
         extra_env={ROOT_ENV: str(root)},
     )
-    Sweep(store, config, runner, env=env, vault_root=root).trigger(event)
+    return Sweep(store, config, runner, env=env, vault_root=root).trigger(event)

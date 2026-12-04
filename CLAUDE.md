@@ -162,8 +162,13 @@ Add no general application lock. The CLI has two locks. `registry.locked` is hel
 every load-modify-save of `registry.toml`, and `registry.save` is called only inside it.
 `roots.update` takes the roots file's private lock for its own load-modify-save, and may
 run while `registry.locked` is held. Never take `registry.locked` from inside it.
-The plugin's one lock is the per-project `sweep.lock` flock held by the sweep worker;
-that file is never deleted.
+The plugin has two locks, both flocks on files that are never deleted
+(`hooks/sessionhooks/locks.py`): the per-project `sweep.lock` held by the sweep worker,
+and the per-vault sync lock held by `sync.sync_vault`. Inside the sync lock, the sync also
+takes the registry's `_system/` flock, without waiting, around the `reset --keep` that
+moves the vault's branch, so a CLI save from an earlier load cannot revert pulled
+registry entries. Take the sync lock first,
+never the other way round.
 
 ### Injection
 
@@ -189,6 +194,10 @@ must update it.
   the other.
 - `hookmain.begin` opens every hook and configures logging. Log one INFO line per
   decision, and every fail-open `except` logs at ERROR before swallowing.
+- `hooks/sessionhooks/sync.py` is the only code that fetches, rebases, or pushes the
+  vault. It runs only with `[vault] sync` on, and a vault with no remote is never synced.
+  It rebases in a temporary worktree, never in the vault, so an abort cannot discard a
+  concurrent session's edit.
 - Every git subprocess runs under `store.git_safe_env`. Commit staging and its skip
   reasons are documented in `hooks/sessionhooks/commit.py`.
 - Sweep backstops (containment, secret scrub, shape checks, protection of every file
@@ -204,7 +213,8 @@ sum. Raising any such constant means raising the timeout that covers it.
 `SessionEnd` is different: Claude Code gives all SessionEnd hooks a shared 1.5s budget
 that a plugin cannot raise. Nothing it runs inline starts the vault CLI. It finds the
 vault with `VaultCLI.locate`, commits with git alone, and leaves the version handshake to
-the detached sweep worker.
+the detached sweep worker. A vault sync is never inline there: it runs in the sweep
+worker or in a process detached through `daemon.detach`.
 
 ## Testing
 

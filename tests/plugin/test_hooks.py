@@ -22,13 +22,15 @@ import pytest
 import sessionend  # ty: ignore[unresolved-import]
 import sessionstart  # ty: ignore[unresolved-import]
 from sessionhooks.config import SessionMemoryConfig  # ty: ignore[unresolved-import]
+from sessionhooks.locks import Lock  # ty: ignore[unresolved-import]
 from sessionhooks.store import Store  # ty: ignore[unresolved-import]
-from sessionhooks.sweep import Lock  # ty: ignore[unresolved-import]
+from sessionhooks.sync import NOTICE_LEAD  # ty: ignore[unresolved-import]
 from sessionhooks.vaultcli import ROOT_ENV  # ty: ignore[unresolved-import]
 
 from sessionmemory.lib import field, registry
 from sessionmemory.lib.bootstrap import initialize
 from tests._env import clean_environ
+from tests.plugin._git_factory import git, identify, push_file
 from tests.plugin.conftest import hooks_log_text
 
 if TYPE_CHECKING:
@@ -1694,3 +1696,113 @@ def test_local_block_relays_manifest_problems(tmp_path: Path) -> None:
     assert len(blocks) == 1
     assert "entries.toml" in blocks[0]
     assert "'../x' is not a plain path" in blocks[0]
+
+
+# ---------------------------------------------------------------------------
+# Vault sync
+# ---------------------------------------------------------------------------
+
+
+def _vault_with_remote(tmp_path: Path, proj: Path) -> tuple[Path, Path]:
+    """A registered vault pushed to a bare remote, and a second clone standing in for another machine."""
+    vault = _git_vault(tmp_path, proj)
+    git("add", "-A", cwd=vault)
+    git("commit", "-q", "-m", "seed", cwd=vault)
+    remote = tmp_path / "remote.git"
+    git("init", "-q", "--bare", str(remote), cwd=tmp_path)
+    git("remote", "add", "origin", str(remote), cwd=vault)
+    git("push", "-q", "-u", "origin", "HEAD", cwd=vault)
+    other = tmp_path / "other-machine"
+    git("clone", "-q", str(remote), str(other), cwd=tmp_path)
+    identify(other)
+    return vault, other
+
+
+def _global_config(tmp_path: Path, text: str) -> None:
+    config = tmp_path / "home" / ".claude" / "sessionmemory.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(text, encoding="utf-8")
+
+
+@pytest.mark.parametrize("sync_on", [True, False], ids=["sync-on", "sync-off"])
+def test_sessionstart_pulls_the_other_machines_pages_only_when_sync_is_on(
+    tmp_path: Path, *, sync_on: bool
+) -> None:
+    """Verify a session starts with the pages another machine pushed, when sync is on."""
+    # Given another machine pushed a learning to the vault's remote
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    vault, other = _vault_with_remote(tmp_path, proj)
+    push_file(other, "projects/proj/learnings/from-other.md", "# From the other machine\n")
+    env = _isolated_env(tmp_path, proj, vault=vault)
+    if sync_on:
+        _global_config(tmp_path, "[vault]\nsync = true\n")
+
+    # When SessionStart runs on this machine
+    proc = _run("sessionstart", {"cwd": str(proj), "source": "startup"}, env)
+
+    # Then the page is here only when sync is on
+    assert proc.returncode == 0, proc.stderr
+    assert (vault / "projects/proj/learnings/from-other.md").exists() is sync_on
+
+
+def test_sessionstart_tells_the_session_when_sync_stops_on_a_conflict(tmp_path: Path) -> None:
+    """Verify a conflict reaches the session even when memory injection is off."""
+    # Given both machines changed the same backlog line
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    vault, other = _vault_with_remote(tmp_path, proj)
+    push_file(other, "projects/proj/backlog.md", "- from the other machine\n")
+    (vault / "projects/proj/backlog.md").write_text("- from this machine\n", encoding="utf-8")
+    _global_config(tmp_path, "[vault]\nsync = true\n[inject]\nenabled = false\n")
+    env = _isolated_env(tmp_path, proj, vault=vault)
+
+    # When SessionStart runs on this machine
+    proc = _run("sessionstart", {"cwd": str(proj), "source": "startup"}, env)
+
+    # Then the session is told sync stopped, naming the file
+    assert proc.returncode == 0, proc.stderr
+    context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert NOTICE_LEAD in context
+    assert "projects/proj/backlog.md" in context
+
+
+@pytest.mark.parametrize(
+    ("sync_on", "sweep_started", "expect_sync"),
+    [(True, False, True), (True, True, False), (False, False, False)],
+    ids=["no-sweep", "sweep-will-sync", "sync-off"],
+)
+def test_sessionend_starts_a_background_sync_only_when_no_sweep_will(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    sync_on: bool,
+    sweep_started: bool,
+    expect_sync: bool,
+) -> None:
+    """Verify a session that ends without a sweep still gets its commit pushed, in the background."""
+    import logging
+
+    import sessionend  # ty: ignore[unresolved-import]
+
+    # Given a vault, and a sweep that either started a worker or did not
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    vault = _git_vault(tmp_path, proj)
+    monkeypatch.setenv(ROOT_ENV, str(vault))
+    monkeypatch.setattr(sessionend, "run_sweep", lambda *_a, **_k: sweep_started)
+    detached: list[str] = []
+    monkeypatch.setattr(
+        sessionend.daemon, "detach", lambda _work, *, out_path, name: detached.append(name) or True
+    )
+
+    # When SessionEnd runs
+    sessionend._run(
+        {"cwd": str(proj)},
+        SessionMemoryConfig(vault_sync=sync_on),
+        store=_store(tmp_path, proj),
+        log=logging.getLogger("test"),
+    )
+
+    # Then a background sync starts only when nothing else will push
+    assert (detached == ["sync"]) is expect_sync

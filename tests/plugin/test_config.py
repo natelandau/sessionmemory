@@ -263,3 +263,32 @@ def test_config_reads_local_link(tmp_path: Path) -> None:
     (proj / ".claude").mkdir(parents=True)
     (proj / ".claude" / "sessionmemory.toml").write_text("[local]\nlink = true\n")
     assert SessionMemoryConfig.load(home=home, project_dir=str(proj)).local_link is True
+
+
+@pytest.mark.parametrize(
+    ("global_toml", "project_toml", "expected"),
+    [
+        ("[vault]\nsync = true\n", None, True),
+        (None, "[vault]\nsync = true\n", False),
+        ("[vault]\nsync = true\n", "[vault]\nsync = false\n", True),
+        (None, None, False),
+    ],
+    ids=["global-on", "project-only", "project-cannot-turn-off", "unset"],
+)
+def test_vault_sync_is_read_from_the_global_file_only(
+    tmp_path: Path, global_toml: str | None, project_toml: str | None, *, expected: bool
+) -> None:
+    """Verify only the global file decides vault sync, since one vault serves every project."""
+    # Given a global and a project config, either of which may set sync
+    home = tmp_path / "home"
+    proj = tmp_path / "proj"
+    for base, text in ((home, global_toml), (proj, project_toml)):
+        (base / ".claude").mkdir(parents=True)
+        if text is not None:
+            (base / ".claude" / "sessionmemory.toml").write_text(text, encoding="utf-8")
+
+    # When config loads with both layers present
+    cfg = SessionMemoryConfig.load(home=home, project_dir=str(proj))
+
+    # Then the project layer never changes the setting
+    assert cfg.vault_sync is expected

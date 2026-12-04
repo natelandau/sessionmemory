@@ -24,8 +24,11 @@ and its private files. Writing memory during a coding session and the plugin's
 - Add `--json` to every command whose output you parse. JSON output is never styled.
 - Never write a credential into the vault; it is a committed git repository. Record where
   the credential lives instead.
-- Never commit the vault. With the sessionmemory plugin installed, its hooks commit at
-  session start and end. Without it, committing is the person's job.
+- Never commit, pull, push, or rebase the vault. With the sessionmemory plugin installed,
+  its hooks commit at session start and end, and with `[vault] sync` on they also pull and
+  push. Without the plugin, this is the person's job.
+- If the session opens with "Vault sync stopped", tell the person before other vault
+  work. The notice names what to fix; fixing it is theirs.
 
 ## Find the vault
 

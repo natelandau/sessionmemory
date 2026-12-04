@@ -11,7 +11,10 @@ other work on your files, because an agent already reads, greps, and writes mark
 well, and it cannot embed text.
 
 Make the vault a git repository. Git is what recovers a page you deleted, and the plugin
-commits the vault when a session starts and again when a session ends.
+commits the vault when a session starts and again when a session ends. If you use the
+vault on more than one machine, give it a remote and turn on `vault.sync`. The plugin then
+pulls and pushes the vault each session, as
+[the plugin guide](plugin.md#syncing-the-vault-between-machines) describes.
 
 ## Vault layout
 

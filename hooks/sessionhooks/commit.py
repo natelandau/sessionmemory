@@ -45,7 +45,13 @@ _VAULT_GROUP = "vault"
 _NOUN_ORDER = ("log", "learning", "backlog", "spec", "plan", "runbook", "reference doc", "file")
 
 # A commit landing during any of these bakes half-resolved state into history.
-_IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+_IN_PROGRESS = (
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,9 +66,29 @@ class CommitOutcome:
         return f"committed {self.sha}" if self.sha else f"commit skipped: {self.reason}"
 
 
-def _git(
-    root: Path, *args: str, env: Mapping[str, str], timeout: int, stdin: str | None = None
+def run_git(
+    root: Path,
+    *args: str,
+    env: Mapping[str, str],
+    timeout: int,
+    stdin: str | None = None,
+    extra_env: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str] | None:
+    """Run one git command in `root` for a hook, never raising.
+
+    Args:
+        root: The directory git runs in.
+        *args: The git subcommand and its arguments.
+        env: The caller's environment. Every `GIT_` variable is dropped from it.
+        timeout: Seconds before the command is killed.
+        stdin: Text fed to git's standard input.
+        extra_env: Variables added after the `GIT_` scrub, for the few a caller sets on
+            purpose, such as `GIT_TERMINAL_PROMPT`.
+
+    Returns:
+        subprocess.CompletedProcess[str] | None: The finished command, or None when git
+            could not run or timed out.
+    """
     try:
         proc = subprocess.run(  # noqa: S603
             ["git", *args],  # noqa: S607
@@ -73,7 +99,7 @@ def _git(
             errors="replace",
             timeout=timeout,
             check=False,
-            env=git_safe_env(env),
+            env={**git_safe_env(env), **(extra_env or {})},
         )
     except (OSError, subprocess.SubprocessError) as exc:
         _log.debug("git %s did not run: %s", args[0], exc)
@@ -82,14 +108,14 @@ def _git(
     return proc
 
 
-def _work_tree_prefix(
+def work_tree_prefix(
     root: Path, *, env: Mapping[str, str], timeout: int
 ) -> tuple[bool, str | None]:
     """Report whether `root` is in a work tree, and its path from the top when git says.
 
     One call answers both, so the commit's git-call budget does not grow.
     """
-    proc = _git(
+    proc = run_git(
         root, "rev-parse", "--is-inside-work-tree", "--show-prefix", env=env, timeout=timeout
     )
     if proc is None or proc.returncode != 0:
@@ -166,21 +192,21 @@ def _force_add(
         return None
     # `literal` keeps a project folder named with `[` or `*` from matching other paths.
     literal = [f":(literal){path}" for path in paths]
-    proc = _git(root, "add", "-f", "--", *literal, env=env, timeout=timeout)
+    proc = run_git(root, "add", "-f", "--", *literal, env=env, timeout=timeout)
     if proc is None or proc.returncode != 0:
         return CommitOutcome(reason=_failure(proc, "add"))
     return None
 
 
-def _unsafe_reason(root: Path, *, env: Mapping[str, str], timeout: int) -> str | None:
+def unsafe_reason(root: Path, *, env: Mapping[str, str], timeout: int) -> str | None:
     """Why a commit now would land on half-resolved state, or None when it is safe."""
-    git_dir = _git(root, "rev-parse", "--git-dir", env=env, timeout=timeout)
+    git_dir = run_git(root, "rev-parse", "--git-dir", env=env, timeout=timeout)
     if git_dir is None or git_dir.returncode != 0:
         return "not a repository"
     marker_root = root / git_dir.stdout.strip()
     if any((marker_root / name).exists() for name in _IN_PROGRESS):
         return "operation in progress"
-    head = _git(root, "symbolic-ref", "-q", "HEAD", env=env, timeout=timeout)
+    head = run_git(root, "symbolic-ref", "-q", "HEAD", env=env, timeout=timeout)
     if head is None or head.returncode != 0:
         return "detached HEAD"
     return None
@@ -188,7 +214,7 @@ def _unsafe_reason(root: Path, *, env: Mapping[str, str], timeout: int) -> str |
 
 def is_safe_to_commit(root: Path, *, env: Mapping[str, str], timeout: int = 10) -> bool:
     """Report whether a commit now would land on a branch with no operation in flight."""
-    return _unsafe_reason(root, env=env, timeout=timeout) is None
+    return unsafe_reason(root, env=env, timeout=timeout) is None
 
 
 def _at_segment(parts: list[str]) -> tuple[str, str] | None:
@@ -283,7 +309,7 @@ def message(
 
 def _staged(root: Path, *, env: Mapping[str, str], timeout: int) -> list[tuple[str, str]] | None:
     """The staged `(status, path)` pairs, with paths relative to the repository top."""
-    proc = _git(
+    proc = run_git(
         root, "diff", "--cached", "--name-status", "-z", "--no-renames", env=env, timeout=timeout
     )
     if proc is None or proc.returncode != 0:
@@ -306,7 +332,7 @@ def _stage_all(
     # The pathspec excludes the derived index and plans rather than trusting
     # .gitignore: a vault's ignore file may predate either rule, since
     # `sessionmemory init` never overwrites an existing one.
-    added = _git(
+    added = run_git(
         root,
         "add",
         "-A",
@@ -330,15 +356,15 @@ def commit_vault(  # noqa: PLR0911 - each early return names a distinct reason n
     A failed `git add` is not committed over: that would write a commit silently
     missing the one file that needed attention. `note` opens the commit body.
     """
-    inside, prefix = _work_tree_prefix(root, env=env, timeout=timeout)
+    inside, prefix = work_tree_prefix(root, env=env, timeout=timeout)
     if not inside:
         return CommitOutcome(reason="not a repository")
-    unsafe = _unsafe_reason(root, env=env, timeout=timeout)
+    unsafe = unsafe_reason(root, env=env, timeout=timeout)
     if unsafe is not None:
         return CommitOutcome(reason=unsafe)
     # `--ignored` because a global ignore rule hides an untracked CLAUDE.local.md from a
     # plain status, and this one call keeps the commit's git-call budget unchanged.
-    status = _git(
+    status = run_git(
         root, "status", "--porcelain", "-z", "--ignored=matching", env=env, timeout=timeout
     )
     if status is None or status.returncode != 0:
@@ -356,12 +382,12 @@ def commit_vault(  # noqa: PLR0911 - each early return names a distinct reason n
         return CommitOutcome(reason="clean")
     subject, body = message(staged, note=note, prefix=prefix)
     # Via stdin: a large first commit's body would exceed the per-argument limit.
-    committed = _git(
+    committed = run_git(
         root, "commit", "-q", "-F", "-", env=env, timeout=timeout, stdin=f"{subject}\n\n{body}\n"
     )
     if committed is None or committed.returncode != 0:
         return CommitOutcome(reason=_failure(committed, "commit"))
-    head = _git(root, "rev-parse", "--short", "HEAD", env=env, timeout=timeout)
+    head = run_git(root, "rev-parse", "--short", "HEAD", env=env, timeout=timeout)
     if head is None or head.returncode != 0:
         return CommitOutcome(sha=SHA_UNAVAILABLE)
     return CommitOutcome(sha=head.stdout.strip())
