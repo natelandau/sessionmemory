@@ -115,7 +115,11 @@ reported by the `frontmatter` check instead.
 
 ### `project`
 
-A registered project records a repository root that no longer exists.
+The check reads the project roots of the machine it runs on. Each machine keeps these
+roots in its own `roots.toml`, outside the vault, so a project with no checkout on this
+machine is not a finding.
+
+A project's root on this machine no longer exists:
 
 ```
 1 suggestion
@@ -124,9 +128,25 @@ old-service
 For an AI agent's help, paste the output of: sessionmemory --prompt
 ```
 
-If the repository moved, edit that entry's `root` in `_system/registry.toml`. If the
-repository is gone for good, delete the entry, and delete the project's folder under
-`projects/` when you want its pages gone too.
+If the repository moved and has a git remote, run any command in the new location. The
+command records the new root. For any other project, run
+`sessionmemory project register --slug old-service` in the new location. If the
+repository is gone for good, delete its entry from `_system/registry.toml`, and delete
+the project's folder under `projects/` when you want its pages gone too.
+
+This machine records a root for a slug that the registry does not hold, for example
+after you deleted the project on another machine:
+
+```
+1 suggestion
+old-service
+  project  this machine records root ~/repos/old-service for a
+           project the registry does not hold
+For an AI agent's help, paste the output of: sessionmemory --prompt
+```
+
+Delete the `old-service` line from `~/.local/state/sessionmemory/roots.toml`. If
+`$XDG_STATE_HOME` is set, the file is `$XDG_STATE_HOME/sessionmemory/roots.toml`.
 
 ### `registry`
 
@@ -143,6 +163,12 @@ For an AI agent's help, paste the output of: sessionmemory --prompt
 
 Correct the file by hand. While the registry is unreadable, no directory resolves to a
 project, and every other command fails.
+
+The check also reports this machine's `roots.toml` when it cannot be read, and names the
+file with its full path. Each machine keeps that file outside the vault, at
+`~/.local/state/sessionmemory/roots.toml`, or under `$XDG_STATE_HOME` when that variable
+is set. Correct it by hand, or delete a line that is wrong: a git repository with a
+remote records its root again the next time a command runs in it.
 
 ### `backlog`
 
@@ -242,7 +268,7 @@ then run `sessionmemory reconcile` to rewrite the lists (see
 [`reconcile`](cli.md#sessionmemory-reconcile)).
 
 The check reads only the local repository. It never fetches and never calls GitHub. It skips
-a project whose registered root is missing or is not the top-level directory of a
+a project whose root on this machine is missing or is not the top-level directory of a
 repository, and a project where git fails. A short sha that matches more than one object is not counted, because the commit can
 be on the trunk. It also skips a shallow clone, because a commit can be older than the
 clone's history, and a clone whose `origin` does not fetch every branch, as one made with
@@ -354,7 +380,7 @@ also reported, because that folder is its own project. If a link to the vault co
 still at that path, the finding tells you to delete it.
 
 `local/declined.toml` lists the entries that you declined. The check reports a file that
-is not valid TOML, and each line that is not an entry name. At the registered root, it
+is not valid TOML, and each line that is not an entry name. At the project's root on this machine, it
 also reports a declined entry that the checkout does not hold:
 
 ```
@@ -383,7 +409,7 @@ For an AI agent's help, paste the output of: sessionmemory --prompt
 Write the content of the imported file into the file itself, or remove the import. Skills
 and the other files of a rule are not scanned.
 
-When the registered root exists on this machine, the check also looks at each entry
+When the project's root exists on this machine, the check also looks at each entry
 there. It reports at most one finding for each entry, with the remedy that fits its state.
 
 An entry that git tracks belongs to the project, and `sessionmemory local sync` leaves it
@@ -486,7 +512,7 @@ When `.claude/` is a symlink or not a folder, or a copy is a folder or a symlink
 settings cannot be synced and the finding says so. Replace it with a real folder or a
 regular file.
 
-The check covers the registered root only. `sessionmemory local status` covers each
+The check covers the project's root on this machine only. `sessionmemory local status` covers each
 worktree.
 
 ## Why every finding is a suggestion

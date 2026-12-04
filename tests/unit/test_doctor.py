@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from sessionmemory.lib import commits, doctor, field, fieldindex, registry
+from sessionmemory.lib import commits, doctor, field, fieldindex, registry, roots
 from sessionmemory.lib.embed import StubEmbedder
 
 NOW = "2026-09-01T14:03:11Z"
@@ -141,6 +141,25 @@ def test_dead_projects_reports_a_registered_root_that_is_gone(tmp_path):
     findings = doctor.dead_projects(tmp_path, StubEmbedder())
 
     assert [f.path for f in findings] == ["gone"]
+
+
+def test_dead_projects_ignores_a_project_with_no_root_here(tmp_path, switch_machine):
+    """Verify a project registered on another machine is not reported on this one."""
+    registry.save(tmp_path, {"gx": registry.Project(slug="gx", remotes=(), root="/m1/gx")})
+    switch_machine()
+
+    assert doctor.dead_projects(tmp_path, StubEmbedder()) == []
+
+
+def test_dead_projects_reports_a_root_with_no_registry_entry(tmp_path):
+    """Verify a root this machine recorded for a project the registry lacks is reported."""
+    registry.save(tmp_path, {})
+    roots.update(tmp_path, {"gone": str(tmp_path)})
+
+    findings = doctor.dead_projects(tmp_path, StubEmbedder())
+
+    assert [(f.check, f.project) for f in findings] == [("project", "gone")]
+    assert "the registry does not hold" in findings[0].message
 
 
 def test_dead_projects_reports_a_malformed_registry(tmp_path):
