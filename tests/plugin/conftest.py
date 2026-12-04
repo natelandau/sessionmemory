@@ -40,8 +40,9 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home.mkdir(exist_ok=True)
     monkeypatch.setenv("HOME", str(home))
     # The sweep probes every lock under the state root, which would otherwise be the
-    # developer's real one.
-    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    # developer's real one. It is the root the hooks' own env names, so a project the
+    # test registers has its root recorded where the hooks' CLI reads it.
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
 
 
 def hooks_log_text(state_home: Path) -> str:

@@ -485,20 +485,32 @@ def run_sessionstart(tmp_path: Path, request: pytest.FixtureRequest):
     return _run_it
 
 
-def _git_init(proj: Path) -> None:
-    """Turn `proj` into an empty git working tree, which is all registration needs."""
+def _git_init(proj: Path, *, remote: str | None = None) -> None:
+    """Turn `proj` into an empty git working tree, with `remote` as its origin when given.
+
+    Only a repository with a remote is registered unattended, since the remote is what
+    identifies it as the same project on every machine.
+    """
     subprocess.run(
         ["git", "init", "-q"], cwd=proj, check=True, capture_output=True, env=clean_environ()
     )
+    if remote is not None:
+        subprocess.run(
+            ["git", "remote", "add", "origin", remote],
+            cwd=proj,
+            check=True,
+            capture_output=True,
+            env=clean_environ(),
+        )
 
 
 def test_an_unregistered_repository_is_registered_at_session_start(
     unregistered_vault: Path, hook_payload: dict, run_sessionstart
 ) -> None:
     """Verify a git working tree the vault has never seen is registered before injection."""
-    # Given an unregistered git repository and a reachable, initialized vault
+    # Given an unregistered git repository with a remote and a reachable, initialized vault
     proj = Path(hook_payload["cwd"])
-    _git_init(proj)
+    _git_init(proj, remote=f"https://example.org/acme/{proj.name}.git")
     # When SessionStart runs
     output = run_sessionstart(hook_payload)
     # Then the vault holds the repository under its derived slug
@@ -524,13 +536,32 @@ def test_a_directory_outside_git_is_told_how_to_register(
     assert "sessionmemory project register" in output["hookSpecificOutput"]["additionalContext"]
 
 
+def test_a_repository_without_a_remote_is_told_how_to_register_or_connect(
+    unregistered_vault: Path, hook_payload: dict, run_sessionstart
+) -> None:
+    """Verify a repository with no remote is never registered on its own.
+
+    Without a remote nothing shows whether it is a project another machine registered
+    under another folder name, so the session is told both commands instead.
+    """
+    # Given an unregistered git repository with no remote
+    proj = Path(hook_payload["cwd"])
+    _git_init(proj)
+    # When SessionStart runs
+    output = run_sessionstart(hook_payload)
+    # Then nothing was registered, and the hint names registering and connecting
+    assert registry.load(unregistered_vault) == {}
+    context = output["hookSpecificOutput"]["additionalContext"]
+    assert "sessionmemory project register --slug" in context
+
+
 def test_a_registration_the_cli_refuses_falls_back_to_the_hint(
     unregistered_vault: Path, hook_payload: dict, run_sessionstart, tmp_path: Path
 ) -> None:
     """Verify a refused registration leaves the person the command, not a silent start."""
     # Given a repository whose derived slug is already taken by another root
     proj = Path(hook_payload["cwd"])
-    _git_init(proj)
+    _git_init(proj, remote=f"https://example.org/acme/{proj.name}.git")
     taken = tmp_path / "elsewhere"
     taken.mkdir()
     subprocess.run(
@@ -694,7 +725,9 @@ def test_memory_block_registers_a_repository_and_says_so(
     """Verify an unregistered repository is registered for `cwd` and the slug is reported."""
     # Given a vault that reports an unregistered git working tree
     fake_cli = _fake_vault_cli(
-        memory="## Guides", resolution={"registered": False, "repo_root": "/r"}, registers_as="r"
+        memory="## Guides",
+        resolution={"registered": False, "repo_root": "/r", "remotes": ["example.org/acme/r"]},
+        registers_as="r",
     )
     monkeypatch.setattr(sessionstart, "VaultCLI", fake_cli)
     # When the memory block is built
@@ -712,7 +745,9 @@ def test_memory_block_reports_a_registration_even_when_inject_is_empty(
     """Verify the registration is reported on its own when the vault renders nothing after it."""
     # Given a registration that succeeds and an inject that comes back empty
     fake_cli = _fake_vault_cli(
-        memory="", resolution={"registered": False, "repo_root": "/r"}, registers_as="r"
+        memory="",
+        resolution={"registered": False, "repo_root": "/r", "remotes": ["example.org/acme/r"]},
+        registers_as="r",
     )
     monkeypatch.setattr(sessionstart, "VaultCLI", fake_cli)
     # When the memory block is built

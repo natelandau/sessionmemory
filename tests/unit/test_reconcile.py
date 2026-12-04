@@ -580,3 +580,10 @@ def test_rebased_copy_failure_falls_back_to_the_merge_commit(tmp_path, repo, fak
 
     assert report.replaced == 1
     assert f"{squash[:7]} squash" in field.read_page(path).body
+
+
+@pytest.mark.parametrize("root", ["", "relative/path"])
+def test_context_refuses_a_root_that_cannot_name_a_repository(tmp_path, root):
+    """Verify an empty or relative root is refused before git is asked about it."""
+    with pytest.raises(reconcile.ContextError, match="no registered root"):
+        Context.for_project(tmp_path, "invoice-api", root)

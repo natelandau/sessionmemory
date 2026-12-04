@@ -6,12 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from sessionmemory.lib import registry
+from sessionmemory.lib import registry, roots
 from sessionmemory.lib.registration import (
     Candidate,
     RegistrationError,
     candidate,
     check_slug,
+    connect_hint,
     derive_slug,
     record,
 )
@@ -87,3 +88,88 @@ def test_record_reports_the_project_it_sits_inside(vault, tmp_path):
 
     assert registered.enclosing is not None
     assert registered.enclosing.slug == "outer"
+
+
+def _registered_elsewhere(vault, switch_machine, *, remotes=()) -> None:
+    """Register `ops` on one machine, then switch to a second machine with no roots."""
+    registry.save(vault, {"ops": registry.Project(slug="ops", remotes=remotes, root="/m1/ops")})
+    switch_machine()
+
+
+def test_record_connects_an_explicit_slug_with_no_root_here(vault, tmp_path, switch_machine):
+    """Verify a folder joins a project registered on another machine under its slug."""
+    _registered_elsewhere(vault, switch_machine)
+    folder = tmp_path / "workspace"
+    folder.mkdir()
+
+    registered = record(vault, candidate(folder), "ops")
+
+    assert registered.connected
+    assert registered.slug == "ops"
+    assert roots.load(vault) == {"ops": str(folder)}
+    assert list(registry.load(vault)) == ["ops"]
+    assert (vault / "projects" / "ops" / "learnings").is_dir()
+
+
+@pytest.mark.parametrize(
+    ("live_root_here", "found_remotes", "message"),
+    [
+        (True, (), "'ops' already has a root on this machine: "),
+        (False, ("example.org/n/other",), "'ops' has other remotes: example.org/n/ops"),
+    ],
+)
+def test_record_refuses_to_connect(
+    vault, tmp_path, switch_machine, live_root_here, found_remotes, message
+):
+    """Verify connecting is refused when the project is already here or its remotes differ."""
+    _registered_elsewhere(vault, switch_machine, remotes=("example.org/n/ops",))
+    if live_root_here:
+        here = tmp_path / "ops-here"
+        here.mkdir()
+        roots.update(vault, {"ops": str(here)})
+    folder = tmp_path / "workspace"
+    folder.mkdir()
+
+    with pytest.raises(RegistrationError) as caught:
+        record(vault, Candidate(root=folder, remotes=found_remotes), "ops")
+
+    assert caught.value.message.startswith(message)
+
+
+def test_record_names_the_connect_command_for_a_taken_derived_slug(vault, tmp_path, switch_machine):
+    """Verify a derived slug taken by a project with no root here says how to connect."""
+    _registered_elsewhere(vault, switch_machine)
+    folder = tmp_path / "ops"
+    folder.mkdir()
+
+    with pytest.raises(RegistrationError) as caught:
+        record(vault, candidate(folder), None)
+
+    assert "is already in use" in caught.value.message
+    assert caught.value.details == [connect_hint(registry.load(vault), "ops", candidate(folder))]
+
+
+@pytest.mark.parametrize(
+    ("slug", "root_here", "found_remotes", "expected"),
+    [
+        (
+            "ops",
+            False,
+            (),
+            (
+                "if this folder is 'ops' on another machine, "
+                "run: sessionmemory project register --slug ops --cwd '/work/my ops'"
+            ),
+        ),
+        ("ops", True, (), None),
+        ("ops", False, ("example.org/n/other",), None),
+        ("unknown", False, (), None),
+    ],
+)
+def test_connect_hint(tmp_path, slug, root_here, found_remotes, expected):
+    """Verify the hint names a connect that would succeed, for the folder being registered."""
+    root = str(tmp_path) if root_here else ""
+    projects = {"ops": registry.Project(slug="ops", remotes=("example.org/n/ops",), root=root)}
+    found = Candidate(root=Path("/work/my ops"), remotes=found_remotes)
+
+    assert connect_hint(projects, slug, found) == expected

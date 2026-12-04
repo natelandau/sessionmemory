@@ -68,6 +68,23 @@ def _git_identity(tmp_path_factory, monkeypatch) -> None:
     home = tmp_path_factory.mktemp("home")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    # Project roots are machine-local state, so a run must never read or write the
+    # developer's own.
+    monkeypatch.setenv("XDG_STATE_HOME", str(home / ".local" / "state"))
+
+
+@pytest.fixture
+def switch_machine(monkeypatch, tmp_path):
+    """Return a function that moves the test to a second machine with no project roots.
+
+    Roots are machine-local, so a project registered before the switch has its remotes
+    on the second machine but no root there.
+    """
+
+    def switch() -> None:
+        monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "second-machine"))
+
+    return switch
 
 
 @pytest.fixture

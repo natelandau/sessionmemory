@@ -7,14 +7,19 @@ import json
 import os
 import subprocess
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 from typer.testing import CliRunner
 
 from sessionmemory.cli import app
+from sessionmemory.commands import _common
 from sessionmemory.lib import paths as paths_lib
-from sessionmemory.lib import registry
+from sessionmemory.lib import registry, roots
 from sessionmemory.lib.config import today
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 runner = CliRunner()
 REMOTE = "ssh://git@gitea.example.org:2222/nate/demo.git"
@@ -104,7 +109,7 @@ def test_project_refuses_a_slug_already_in_use(vault, repo, tmp_path):
 
     result = runner.invoke(app, ["project", "register", "--cwd", str(other), "--slug", "demo"])
     assert result.exit_code != 0
-    assert "already in use" in result.output
+    assert "'demo' already has a root on this machine" in result.output
 
 
 def test_project_falls_back_to_directory_name_without_a_remote(vault, tmp_path):
@@ -359,6 +364,18 @@ def test_project_reports_a_malformed_registry(vault, repo):
     assert "malformed" in result.output
 
 
+def test_project_reports_a_malformed_roots_file(vault, repo):
+    """Name the machine-local roots file, not the registry, when it is the broken one."""
+    runner.invoke(app, ["project", "register", "--cwd", str(repo)])
+    roots.roots_path().write_text("not = valid = toml\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["project", "--cwd", str(repo)])
+
+    assert result.exit_code != 0
+    assert "roots.toml" in result.output
+    assert "registry.toml" not in result.output
+
+
 def test_project_register_reports_a_malformed_registry(vault, repo):
     """Report the offending file and exit non-zero instead of crashing."""
     _write_malformed_registry(vault)
@@ -382,7 +399,7 @@ def test_project_reports_a_syntactically_invalid_registry(vault, repo):
     assert result.exit_code != 0
     assert "Traceback" not in result.output
     assert "registry.toml" in result.output
-    assert "malformed" in result.output
+    assert "not valid TOML" in result.output
 
 
 def test_project_register_reports_a_syntactically_invalid_registry(vault, repo):
@@ -392,7 +409,7 @@ def test_project_register_reports_a_syntactically_invalid_registry(vault, repo):
     assert result.exit_code != 0
     assert "Traceback" not in result.output
     assert "registry.toml" in result.output
-    assert "malformed" in result.output
+    assert "not valid TOML" in result.output
 
 
 def test_project_refuses_an_empty_slug(vault, repo):
@@ -530,9 +547,21 @@ def test_project_json_keeps_the_payload_the_hook_reads(vault, repo):
         "is_worktree",
         "project_dir",
         "paths",
+        "remotes",
     }
     assert payload["slug"] == "demo"
     assert payload["registered"] is True
+
+
+@pytest.mark.parametrize("register_first", [True, False])
+def test_project_json_names_the_checkout_remotes(vault, repo, register_first):
+    """Name the checkout's normalized remotes, so the hook can tell what identifies it."""
+    if register_first:
+        runner.invoke(app, ["project", "register", "--cwd", str(repo)])
+
+    payload = json.loads(runner.invoke(app, ["project", "--cwd", str(repo), "--json"]).stdout)
+
+    assert payload["remotes"] == [registry.normalize_remote(REMOTE)]
 
 
 def test_project_reports_unregistered_and_exits_non_zero(vault, repo):
@@ -815,17 +844,16 @@ def test_project_view_on_a_terminal_offers_to_register(vault, repo, on_terminal)
 def test_register_on_a_terminal_asks_for_another_slug_when_taken(
     vault, repo, tmp_path, on_terminal
 ):
-    """Verify a taken slug on a terminal prompts for another and registers under it."""
+    """Verify a taken derived slug on a terminal prompts for another and registers under it."""
     runner.invoke(app, ["project", "register", "--cwd", str(repo)])
-    other = tmp_path / "other"
-    other.mkdir()
+    # A second repository named like the first, so its derived slug is taken.
+    other = tmp_path / "elsewhere" / "demo"
+    other.mkdir(parents=True)
     _run("init", "-q", ".", cwd=other)
     _run("commit", "-q", "--allow-empty", "-m", "init", cwd=other)
     on_terminal({})
 
-    result = runner.invoke(
-        app, ["project", "register", "--cwd", str(other), "--slug", "demo"], input="other-demo\n"
-    )
+    result = runner.invoke(app, ["project", "register", "--cwd", str(other)], input="other-demo\n")
 
     assert result.exit_code == 0, result.output
     assert "already in use" in result.output
@@ -837,15 +865,16 @@ def test_register_on_a_terminal_asks_again_after_a_malformed_slug(
 ):
     """Verify a typed slug that is not slug-shaped is asked for again, not refused."""
     runner.invoke(app, ["project", "register", "--cwd", str(repo)])
-    other = tmp_path / "other"
-    other.mkdir()
+    # A second repository named like the first, so its derived slug is taken.
+    other = tmp_path / "elsewhere" / "demo"
+    other.mkdir(parents=True)
     _run("init", "-q", ".", cwd=other)
     _run("commit", "-q", "--allow-empty", "-m", "init", cwd=other)
     on_terminal({})
 
     result = runner.invoke(
         app,
-        ["project", "register", "--cwd", str(other), "--slug", "demo"],
+        ["project", "register", "--cwd", str(other)],
         input="Other Demo\nother-demo\n",
     )
 
@@ -868,3 +897,115 @@ def test_register_on_a_terminal_cancelled_slug_prompt_exits_one(vault, repo, tmp
     assert result.exit_code == 1
     assert not isinstance(result.exception, AttributeError)
     assert list(registry.load(vault)) == ["demo"]
+
+
+def _plain_folder(tmp_path: Path, name: str) -> Path:
+    """Create an empty folder outside git, so it can only resolve by its path."""
+    folder = tmp_path / name
+    folder.mkdir()
+    return folder
+
+
+def test_register_connects_on_a_second_machine(vault, tmp_path, switch_machine):
+    """Connect a folder to a project another machine registered, then resolve it."""
+    first = _plain_folder(tmp_path, "ops")
+    assert runner.invoke(app, ["project", "register", "--cwd", str(first)]).exit_code == 0
+    switch_machine()
+    second = _plain_folder(tmp_path, "workspace")
+
+    result = runner.invoke(app, ["project", "register", "--cwd", str(second), "--slug", "ops"])
+
+    assert result.exit_code == 0, result.output
+    assert "connected to 'ops'" in result.output
+    payload = json.loads(runner.invoke(app, ["project", "--cwd", str(second), "--json"]).stdout)
+    assert payload["slug"] == "ops"
+
+
+def test_register_json_reports_a_connection(vault, tmp_path, switch_machine):
+    """Mark a connection in the JSON payload, so a caller can tell it from a registration."""
+    first = _plain_folder(tmp_path, "ops")
+    runner.invoke(app, ["project", "register", "--cwd", str(first)])
+    switch_machine()
+    second = _plain_folder(tmp_path, "workspace")
+
+    result = runner.invoke(
+        app, ["project", "register", "--cwd", str(second), "--slug", "ops", "--json"]
+    )
+
+    assert json.loads(result.stdout)["connected"] is True
+
+
+def test_register_json_reports_a_new_registration_as_not_connected(vault, tmp_path):
+    """Give the register payload one shape, with `connected` false for a new project."""
+    folder = _plain_folder(tmp_path, "ops")
+
+    result = runner.invoke(app, ["project", "register", "--cwd", str(folder), "--json"])
+
+    assert json.loads(result.stdout)["connected"] is False
+
+
+@pytest.mark.parametrize(("second_machine", "hint_shown"), [(True, True), (False, False)])
+def test_register_without_slug_shows_the_connect_hint(
+    vault, tmp_path, switch_machine, second_machine, hint_shown
+):
+    """Name the connect command only when the taken slug's project is not on this machine."""
+    (tmp_path / "m1").mkdir()
+    first = _plain_folder(tmp_path / "m1", "ops")
+    runner.invoke(app, ["project", "register", "--cwd", str(first)])
+    if second_machine:
+        switch_machine()
+    second = _plain_folder(tmp_path, "ops")
+
+    result = runner.invoke(app, ["project", "register", "--cwd", str(second)])
+
+    assert result.exit_code == 1
+    assert ("run: sessionmemory project register --slug ops" in result.output) is hint_shown
+
+
+def test_an_explicit_taken_slug_never_asks_for_another(vault, tmp_path, monkeypatch, on_terminal):
+    """Refuse or connect an explicit slug as given, never prompting for a different one."""
+    first = _plain_folder(tmp_path, "ops")
+    runner.invoke(app, ["project", "register", "--cwd", str(first)])
+    asked = on_terminal({})
+    monkeypatch.setattr(_common, "ask_text", lambda *_a, **_k: pytest.fail("prompted for a slug"))
+
+    result = runner.invoke(
+        app, ["project", "register", "--cwd", str(_plain_folder(tmp_path, "w")), "--slug", "ops"]
+    )
+
+    assert result.exit_code == 1
+    assert "'ops' already has a root on this machine" in result.output
+    assert asked == []
+
+
+def test_register_on_a_terminal_names_the_connect_command(
+    vault, tmp_path, switch_machine, on_terminal
+):
+    """Show the connect command beside the prompt when the taken slug is not on this machine."""
+    (tmp_path / "m1").mkdir()
+    runner.invoke(app, ["project", "register", "--cwd", str(_plain_folder(tmp_path / "m1", "ops"))])
+    switch_machine()
+    on_terminal({})
+
+    result = runner.invoke(
+        app,
+        ["project", "register", "--cwd", str(_plain_folder(tmp_path, "ops"))],
+        input="ops-two\n",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "run: sessionmemory project register --slug ops" in result.output
+
+
+def test_an_unwritable_roots_file_fails_cleanly(vault, repo, tmp_path, monkeypatch):
+    """Report a roots file this machine cannot write by name, never with a traceback."""
+    assert runner.invoke(app, ["project", "register", "--cwd", str(repo)]).exit_code == 0
+    state = tmp_path / "read-only-state"
+    state.mkdir(mode=0o500)
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+
+    result = runner.invoke(app, ["project", "--cwd", str(repo), "--json"])
+
+    assert result.exit_code == 1
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "roots.toml cannot be written" in result.output

@@ -40,7 +40,7 @@ vault reports no findings, and so no paths.
 ```
 <vault>/
   _system/vault.toml                 marks the directory as a vault
-  _system/registry.toml              registered projects: slug, git remotes, checkout root
+  _system/registry.toml              registered projects: slug, git remotes, review date
   projects/<slug>/
     learnings/<name>.md              a field: one fact per page, searched by meaning
     logs/<date>-<time>.md            a field: one page per past session
@@ -63,22 +63,43 @@ command searches across projects.
 ```toml
 [projects.invoice-api]
 remotes = ["github.com/acme/invoice-api"]
-root = "/Users/me/repos/invoice-api"
 reviewed = "2026-10-01"
 ```
+
+The vault syncs between machines, so checkout paths stay out of it. Each machine keeps
+its own in `~/.local/state/sessionmemory/roots.toml` (under `$XDG_STATE_HOME` when set),
+one table per vault path, mapping slug to checkout root.
 
 - `sessionmemory project --json --cwd <dir>` shows which project owns a directory, and
   every vault path for it.
 - `sessionmemory project register --cwd <dir>` registers a directory. The plugin does
-  this for a git repository at session start, so run it by hand only for a folder outside
-  git or to choose a slug with `--slug`.
+  this at session start for a git repository with a remote, so run it by hand only for a
+  repository with no remote, a folder outside git, or to choose a slug with `--slug`.
 - `sessionmemory project mark-reviewed --cwd <dir>` records today as the date the
   project's learnings were last reviewed.
 - To list every project, read `registry.toml`, and list `projects/` too: a folder there
   with no registry entry is left behind by a project that was unregistered.
-- A project whose checkout moved: edit its `root`. A project that is gone for good:
-  remove its table, and delete `projects/<slug>/` only if the person also wants its pages
-  gone. A slug is permanent once pages carry it. Renaming one is manual work.
+- A project whose checkout moved: a git repository with a remote needs nothing, since
+  the first command run in it records the new root. Otherwise run
+  `sessionmemory project register --slug <slug> --cwd <dir>` in the new location. A
+  project that is gone for good: remove its table, and delete `projects/<slug>/`
+  only if the person also wants its pages gone. A slug is permanent once pages carry it.
+  Renaming one is manual work.
+
+### Setting up a project on another machine
+
+- A git repository with a remote needs nothing. The first command run in it finds the
+  project and records this machine's root.
+- A directory `sessionmemory project --json --cwd <dir>` reports unregistered, including
+  a git repository with no remote, which the plugin never registers: read
+  `registry.toml` before registering. If a slug matches the directory's name or its
+  remote's name, tell the person it can be the same project registered on another
+  machine, and recommend `sessionmemory project register --slug <slug> --cwd <dir>`,
+  which connects the directory to that project.
+- Connect only after the person says yes. Never register a second slug for the same
+  project: its pages would split across two folders.
+- If `project register` fails and its message names a `--slug` command, show that line
+  to the person and ask.
 
 ## Pages
 
@@ -140,8 +161,9 @@ finding is a suggestion, and the command always exits 0.
 | `size`        | A page is over 8192 bytes                               | Split it into two pages, each with a title and summary.                    |
 | `frontmatter` | Frontmatter cannot be parsed, or lacks title or summary | Correct the block. Write a missing title or summary from the body.         |
 | `datetime`    | A frontmatter date is unquoted                          | Quote the value.                                                           |
-| `project`     | A registered root no longer exists                      | Ask whether it moved (edit `root`) or is gone (remove the entry).          |
-| `registry`    | `registry.toml` cannot be read                          | Fix the TOML by hand. Every other command fails until then.                |
+| `project`     | This machine's root for a project no longer exists      | Ask whether it moved (see the registry section) or is gone (remove the entry). |
+| `project`     | `roots.toml` holds a root for a slug the registry lacks | Delete that line from this machine's `roots.toml`.                         |
+| `registry`    | `registry.toml` or `roots.toml` cannot be read          | Fix the named file by hand. Every other command fails until then.          |
 | `backlog`     | A backlog line is ticked `- [x]`                        | Delete the line and its detail.                                            |
 | `reference`   | A file names a vault file that does not exist           | Correct the name, write the missing file, or remove the mention.           |
 | `spec`        | A spec's `status` or `superseded_by` is not usable      | Set a valid status, or name the real replacement spec.                     |
@@ -206,6 +228,7 @@ When the person asks what is worth doing, look for:
 
 - Doctor findings, grouped and ordered as in the doctor section.
 - Registered projects whose checkout is gone, and project folders with no registry entry.
+- An unregistered directory whose name matches a registered slug: offer to connect it.
 - A project with 10 or more learnings whose `reviewed` date is missing or more than 30
   days old. Suggest the person run `/sessionmemory:review` in that project.
 - A long `backlog.md`. Suggest the person run `/sessionmemory:backlog` in that project.

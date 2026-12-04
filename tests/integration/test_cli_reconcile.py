@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import shutil
 import subprocess
 import uuid
 
@@ -138,38 +137,6 @@ def test_reconcile_fails_when_git_cannot_answer(workspace, monkeypatch):
 
     assert result.exit_code == 1
     assert "git could not answer for this project" in result.output
-
-
-def test_reconcile_fails_when_root_no_longer_exists(workspace, tmp_path):
-    """Verify a registered root that was deleted fails cleanly."""
-    _, repo, _ = workspace
-    # A second clone shares the origin, so the project still resolves from it.
-    clone = tmp_path / "second-clone"
-    origin = _git("remote", "get-url", "origin", cwd=repo)
-    _git("clone", "-q", origin, str(clone), cwd=tmp_path)
-    shutil.rmtree(repo)
-
-    result = runner.invoke(app, ["reconcile", "--cwd", str(clone)])
-
-    assert result.exit_code == 1, result.output
-    assert "project root is not a git repository" in result.output
-
-
-@pytest.mark.parametrize("root", ["", "relative/path"])
-def test_reconcile_fails_when_registered_root_is_empty_or_relative(workspace, root):
-    """Verify a root that cannot name a repository fails before git is asked."""
-    vault, _, log = workspace
-    projects = registry.load(vault)
-    projects[SLUG] = dataclasses.replace(projects[SLUG], root=root)
-    with registry.locked(vault):
-        registry.save(vault, projects)
-    before = log.read_bytes()
-
-    result = runner.invoke(app, ["reconcile"])
-
-    assert result.exit_code == 1, result.output
-    assert "project has no registered root" in result.output
-    assert log.read_bytes() == before
 
 
 def test_reconcile_fails_when_root_is_a_subdirectory_of_another_repository(workspace):

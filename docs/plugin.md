@@ -78,8 +78,8 @@ context. It also records two things the sweep cannot recover later: the transcri
 so the sweep finds it after a `/clear`, and the commit the repository was on, so the
 session log reports the whole span.
 
-When the directory is a git working tree that the vault has never seen, the hook
-registers it through `sessionmemory project register` before it injects. The block
+When the directory is a git working tree with a remote that the vault has never seen,
+the hook registers it through `sessionmemory project register` before it injects. The block
 then opens with the slug the repository was filed under:
 
 ```
@@ -98,13 +98,15 @@ never reviewed or was last reviewed more than 30 days ago:
 project's entry in `_system/registry.toml`. The nudge stops until the date is more than
 30 days old. The thresholds are fixed and are not settings.
 
-A directory outside git is never registered by the hook. A slug is permanent once pages
-carry it. A session opened in a home directory or a scratch folder must not leave a
-project named after it in the vault. Such a directory, and a repository the CLI refuses
-to register, receive the command instead:
+The hook does not register a directory outside git or a repository with no remote. A
+slug is permanent once pages carry it. A session opened in a home directory or a scratch
+folder must not leave a project named after it in the vault. A repository with no remote
+can be a project that another machine registered under a different folder name, and only
+you can tell. Such a directory, and a repository the CLI refuses to register, receive the
+commands instead:
 
 ```
-This project is not registered with the vault, so it has no memory yet. Register it with: sessionmemory project register
+This project is not registered with the vault, so it has no memory yet. If it is a project registered on another machine, connect it with: sessionmemory project register --slug <slug>. Otherwise register it with: sessionmemory project register
 ```
 
 The hint spells the CLI the way the session can run it: by name when the tool on `PATH`
@@ -565,10 +567,13 @@ profile reaches only sessions launched from a shell that sourced it, so a termin
 before the export was added, and any GUI launcher, starts sessions without it. Set
 `vault.root` in `~/.claude/sessionmemory.toml`, which every session reads. Without the
 hint, run `sessionmemory project` in that repository. An unregistered directory exits 1
-and names the command that registers it. The hook registers a git repository on its own,
-so a repository that stays unregistered is one the CLI refused. Run
-`sessionmemory project register --cwd .` by hand to see the reason, which is usually a
-slug another project holds.
+and names the command that registers it. The hook registers only a git repository with a remote
+on its own. A repository with no remote stays unregistered until you run
+`sessionmemory project register --cwd .`, or
+`sessionmemory project register --slug <slug> --cwd .` for a project registered on
+another machine. A repository with a remote that stays unregistered is one the CLI
+refused. Run `sessionmemory project register --cwd .` by hand to see the reason, which
+is usually a slug another project holds.
 
 **Search misses a page you can see.** The index is behind its pages. Run
 `sessionmemory reindex --cwd <your repo>`, or delete the `*.sqlite3` file in the field and

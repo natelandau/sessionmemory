@@ -27,6 +27,7 @@ from sessionmemory.lib import (
     localtree,
     paths,
     registry,
+    roots,
     specs,
 )
 from sessionmemory.lib.frontmatter import (
@@ -173,17 +174,46 @@ def unquoted_datetimes(vault: Path, _embedder: Embedder) -> list[Finding]:
     return findings
 
 
+def _dead_root_message(root: str) -> str:
+    if not Path(root).is_absolute():
+        return f"root {root} is not an absolute path"
+    return f"root {root} does not exist"
+
+
 def dead_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
-    """Report a registered project whose repository root no longer exists."""
+    """Report this machine's project roots that no longer exist or name no project.
+
+    A root is machine-local, so a project with no root on this machine is not a finding:
+    its checkout is on another machine.
+    """
     try:
         projects = registry.load(vault)
-    except registry.RegistryError as error:
-        return [Finding("registry", "", str(error))]
-    return [
-        Finding("project", slug, f"root {project.root} does not exist", project=slug)
+        recorded = roots.load(vault)
+    except (registry.RegistryError, roots.RootsError) as error:
+        # The message names only the file, so a roots file outside the vault gets its path.
+        where = f"{error.path}: " if error.path else ""
+        return [Finding(check="registry", path="", message=f"{where}{error}")]
+    dead = [
+        Finding(
+            check="project",
+            path=slug,
+            message=_dead_root_message(project.root),
+            project=slug,
+        )
         for slug, project in sorted(projects.items())
-        if project.root and not Path(project.root).is_dir()
+        if project.root and not project.root_exists
     ]
+    stray = [
+        Finding(
+            check="project",
+            path=slug,
+            message=f"this machine records root {root} for a project the registry does not hold",
+            project=slug,
+        )
+        for slug, root in sorted(recorded.items())
+        if slug not in projects
+    ]
+    return dead + stray
 
 
 def ticked_backlog_lines(vault: Path, _embedder: Embedder) -> list[Finding]:

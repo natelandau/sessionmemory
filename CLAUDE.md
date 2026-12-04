@@ -132,6 +132,10 @@ never let it write an index ours reads: its Ollama vectors need not match fastem
   adopt, which `candidates()` never offers. Only `local decline` and a no in `local sync`
   add to it, and only adopt removes a name. Nothing prunes a name the current checkout
   lacks, since another checkout may hold it.
+- `lib/roots.py` owns each machine's checkout paths, in `$XDG_STATE_HOME/sessionmemory/roots.toml`,
+  one table per vault. `registry.toml` syncs between machines, so it never holds a root:
+  `registry.load` fills `Project.root` from `roots.toml`, and `registry.save` writes it
+  there.
 - `specs/` is indexed but is not a field. `plans/`, `runbooks/`, `reference/`, `local/`,
   and `backlog.md` are never indexed. There is no cross-project read.
 
@@ -154,8 +158,10 @@ never let it write an index ours reads: its Ollama vectors need not match fastem
 
 ### Locking
 
-Add no general application lock. The CLI's one lock is `registry.locked`, held around
+Add no general application lock. The CLI has two locks. `registry.locked` is held around
 every load-modify-save of `registry.toml`, and `registry.save` is called only inside it.
+`roots.update` takes the roots file's private lock for its own load-modify-save, and may
+run while `registry.locked` is held. Never take `registry.locked` from inside it.
 The plugin's one lock is the per-project `sweep.lock` flock held by the sweep worker;
 that file is never deleted.
 

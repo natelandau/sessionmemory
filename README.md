@@ -113,20 +113,22 @@ Pushing that history to a remote stays yours to do.
 ## Register a project
 
 A project gets memory when its repository is registered. With the plugin installed, the
-first session you open in a git repository registers it. The session begins with one
+first session you open in a git repository with a remote registers it. The session begins with one
 line that names the slug:
 
 ```
 This repository was registered with the vault as project 'invoice-api'.
 ```
 
-The slug comes from the git remote, or from the directory name when the repository has
-no remote. There is nothing else to choose: no tags, no scope, no note type.
+The slug comes from the git remote. There is nothing else to choose: no tags, no scope,
+no note type.
 
-Only a git repository is registered for you. A slug is permanent once pages carry it. A
-session opened in your home directory or a scratch folder must not leave a project named
-after it in the vault. To register a directory outside git, or to choose the slug
-yourself, run the command once:
+Only a git repository with a remote is registered for you. A slug is permanent once pages
+carry it. A session opened in your home directory or a scratch folder must not leave a
+project named after it in the vault. A repository with no remote can be a project you
+registered on another machine. To register a repository with no remote or a directory
+outside git, or to choose the slug yourself, run the command once. The slug then comes
+from the directory name:
 
 ```bash
 cd ~/repos/invoice-api

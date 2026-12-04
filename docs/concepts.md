@@ -18,7 +18,7 @@ commits the vault when a session starts and again when a session ends.
 ```
 <vault>/
   _system/vault.toml                 the marker that identifies a vault
-  _system/registry.toml              repo path -> project name
+  _system/registry.toml              git remotes -> project name
   projects/<name>/
     learnings/                       a field
       <slug>.md                      pages
@@ -49,6 +49,13 @@ as memory.
 
 A project's files are found by its slug and nothing else. There is no global folder, and
 no page belongs to more than one project.
+
+The vault syncs between machines, and a checkout can be at a different path on each
+one. For this reason the vault does not keep checkout paths. Each machine keeps its own
+in `~/.local/state/sessionmemory/roots.toml`, or under `$XDG_STATE_HOME` when that
+variable is set. A git repository with a remote finds its project on any machine, and
+the first command run in it records the checkout's path. A folder with no remote joins
+its project on another machine through `sessionmemory project register --slug`.
 
 ## A page
 

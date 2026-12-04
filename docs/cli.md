@@ -121,7 +121,7 @@ review.
 | Command                       | What it does                                                    |
 | ----------------------------- | --------------------------------------------------------------- |
 | `project`                     | Show the directory's project. Exits 1 when it has none.         |
-| `project register [--slug S]` | Register the directory as a project, so it can hold pages.      |
+| `project register [--slug S]` | Register the directory, or connect it to a project (`--slug`).  |
 | `project mark-reviewed`       | Record today as the day this project's learnings were reviewed. |
 
 Each one takes `--cwd` and `--json`.
@@ -141,8 +141,33 @@ sessionmemory project --json
 remote name, and creates the project's folder with an empty `learnings/` and `logs/`
 inside it. It refuses a directory that is already registered, a bare repository, and a
 slug another project holds. A slug is permanent once pages carry it, so moving a project
-to a different slug is manual work. The plugin runs this command for a git repository at
-session start. By hand, it registers a directory outside git or applies a chosen `--slug`.
+to a different slug is manual work. The plugin runs this command at session start for a git
+repository with a remote. By hand, it registers a directory outside git or applies a chosen `--slug`.
+
+A project registered on another machine has no checkout path on this one. If the
+project's git remote matches, nothing is needed. Otherwise, `--slug` with a slug that is
+already registered connects the directory to that project on this machine:
+
+```bash
+sessionmemory project register --slug invoice-api --cwd ~/work/invoice-api
+```
+
+```
+✓ connected to 'invoice-api'
+  └─ root: ~/work/invoice-api
+```
+
+With `--json`, the `project register` payload has `"connected": true` for a connection
+and `"connected": false` for a new project. The command refuses
+to connect when this machine already has a checkout of the project, or when the
+directory and the project both have git remotes and none match. If you leave out
+`--slug` and the derived slug belongs to a project that this command can connect to,
+the error names the command:
+
+```
+✗ slug 'invoice-api' is already in use; pass --slug
+  └─ if this folder is 'invoice-api' on another machine, run: sessionmemory project register --slug invoice-api --cwd ~/work/invoice-api
+```
 
 `project` alone prints the entry as it stands and exits 1 when there is none:
 
@@ -170,9 +195,13 @@ session start. By hand, it registers a directory outside git or applies a chosen
     "reference": "~/repos/my-vault/projects/invoice-api/reference",
     "backlog": "~/repos/my-vault/projects/invoice-api/backlog.md",
     "local": "~/repos/my-vault/projects/invoice-api/local"
-  }
+  },
+  "remotes": ["github.com/acme/invoice-api"]
 }
 ```
+
+`remotes` lists the directory's own git remotes, normalized, whether or not it is
+registered. It is empty for a directory outside git or a repository with no remote.
 
 `project mark-reviewed` stores `reviewed = "YYYY-MM-DD"` on the project's entry in
 `_system/registry.toml`. `/sessionmemory:review` runs it when it finishes, and the session
@@ -271,9 +300,9 @@ or folder becomes an entry only when you adopt it by its path, as
 project's root. In the vault it keeps the same path, with `.claude/` stored as `claude/`.
 
 The project's root is the top level of the git work tree that holds `--cwd`, which is not
-always the registered root. A registered project folder that is not inside a git work
-tree, such as a workspace folder that holds several repositories, has its registered root
-as its root.
+always the project's root on this machine. A registered project folder that is not inside
+a git work tree, such as a workspace folder that holds several repositories, uses its
+root on this machine as its root.
 
 A skill is a folder. A rule is the file or the folder directly inside `.claude/rules/`,
 and a rules folder is linked as one entry. A name that starts with a dot is never an
@@ -1602,7 +1631,7 @@ When a logged commit is not on the local trunk, the command runs `git fetch orig
 it decides. It does not fetch when every logged commit is on the local trunk, or when
 the repository has no `origin`. The fetch is the only change the command makes to the
 repository. The `gh` command is needed only when `origin` is on GitHub. The command
-exits 1 if the project has no absolute registered root, if the root is not the top-level
+exits 1 if the project has no absolute root on this machine, if the root is not the top-level
 directory of a git repository, or if git cannot answer a question.
 
 | Option      | What it does                              |

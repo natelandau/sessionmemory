@@ -29,11 +29,13 @@ after the inject is emitted. The handoff is an explicit user artifact, so it is
 carried even when memory injection is disabled.
 
 When the project is not registered with the vault and the directory is a git
-working tree, it registers the repository through the CLI before injecting, and
-says which slug it was filed under. A directory outside git is never registered
-on its own, since a slug is permanent and a session opened in a home or scratch
-directory would leave a project named after it behind; such a directory, and a
-registration the CLI refuses, are told the command that registers by hand.
+working tree with a remote, it registers the repository through the CLI before
+injecting, and says which slug it was filed under. Anything else is never
+registered on its own. A slug is permanent, so a session opened in a home or
+scratch directory must not leave a project named after it behind. A repository
+with no remote can be a project another machine registered under a different
+folder name, and only the person can tell. Such a directory, and a registration
+the CLI refuses, are told the commands that register or connect by hand.
 
 The schema version is deliberately not checked here. This path only reads, and a
 block rendered by a vault one version ahead is still readable text; it is the
@@ -167,7 +169,9 @@ def _unregistered_hint(vault: VaultCLI) -> str:
     """The line a session in an unregistered project receives instead of memory."""
     return (
         "This project is not registered with the vault, so it has no memory yet. "
-        f"Register it with: {vault.command} project register"
+        "If it is a project registered on another machine, connect it with: "
+        f"{vault.command} project register --slug <slug>. "
+        f"Otherwise register it with: {vault.command} project register"
     )
 
 
@@ -214,10 +218,11 @@ def _memory_block(
     registered = resolution is not None and resolution.get("registered") is True
     slug: str | None = None
     if not registered:
-        # A slug is permanent, so only a git working tree is registered unattended:
-        # a session opened in a home or scratch directory must not file a project
-        # named after it. Every other refusal belongs to the CLI.
-        if resolution is None or not resolution.get("repo_root"):
+        # A slug is permanent, so only a git working tree with a remote is registered
+        # unattended: a remote is the one thing that shows it is not a project another
+        # machine registered under another folder name. Every other refusal belongs to
+        # the CLI.
+        if resolution is None or not resolution.get("repo_root") or not resolution.get("remotes"):
             notes.append("unregistered")
             return _unregistered_hint(vault)
         slug = vault.register(cwd=cwd, env=os.environ)
