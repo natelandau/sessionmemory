@@ -374,9 +374,12 @@ def resolve_or_exit(vault: Path, target: Path) -> Resolution:
         Resolution: The match, or an unregistered result.
     """
     try:
-        return resolve_project(vault, target)
+        resolved = resolve_project(vault, target)
     except registry.RegistryError as error:
         report_malformed_registry(vault, error)
+    if resolved.remotes_not_saved:
+        pp.warning(resolved.remotes_not_saved)
+    return resolved
 
 
 def require_registered(vault: Path, cwd: Path | None = None) -> tuple[str, Resolution]:

@@ -17,7 +17,15 @@ A worktree always resolves to its parent project, because the repository root co
 
 A remote match is how a project registered on another machine is first met here, so when
 this machine has no usable root for it, the repository root is recorded as this
-machine's root. That write touches only the machine-local roots file, never the vault.
+machine's root. That write touches only the machine-local roots file.
+
+Whatever key matched, a checkout remote the project's entry lacks is added to the
+registry, since a project often gets its remote after it is registered and a clone on
+another machine finds the project only by remote. `registry.unlisted_remotes` decides
+which remotes are safe to add; a checkout that shares none of the entry's remotes adds
+nothing, and `doctor` reports it. This is the one write `resolve` makes
+to the vault, and it happens only when a remote is missing. A failed save is reported in
+the result rather than raised, so the command that asked still runs.
 """
 
 from __future__ import annotations
@@ -29,6 +37,7 @@ from sessionmemory.lib import registry
 from sessionmemory.lib.gitinfo import git_context
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
 MatchKey = Literal["remote", "root", "path"]
@@ -40,6 +49,8 @@ class Resolution:
 
     `remotes` are the checkout's own normalized git remotes, registered or not, since a
     remote is what identifies a repository as the same project on every machine.
+    `remotes_not_saved` is a message for the person when the project's new remotes could
+    not be written to the registry, and empty otherwise.
     """
 
     slug: str | None
@@ -50,6 +61,7 @@ class Resolution:
     is_worktree: bool
     matched_by: MatchKey | None = None
     remotes: tuple[str, ...] = ()
+    remotes_not_saved: str = ""
 
 
 def resolve(vault: Path, cwd: Path) -> Resolution:
@@ -90,6 +102,9 @@ def resolve(vault: Path, cwd: Path) -> Resolution:
             remotes=tuple(context.remotes),
         )
 
+    found, remotes_not_saved = _add_new_remotes(
+        vault=vault, projects=projects, found=found, remotes=context.remotes
+    )
     return Resolution(
         slug=found.slug,
         registered=True,
@@ -99,4 +114,36 @@ def resolve(vault: Path, cwd: Path) -> Resolution:
         is_worktree=context.is_worktree,
         matched_by=matched_by,
         remotes=tuple(context.remotes),
+        remotes_not_saved=remotes_not_saved,
     )
+
+
+def _add_new_remotes(
+    vault: Path,
+    projects: dict[str, registry.Project],
+    found: registry.Project,
+    remotes: Iterable[str],
+) -> tuple[registry.Project, str]:
+    """Add the checkout's remotes that `found`'s entry lacks, without failing the caller.
+
+    Returns:
+        tuple[registry.Project, str]: The project with its added remotes, and a message
+            for the person when they could not be saved, else an empty string.
+    """
+    checkout_remotes = tuple(remotes)
+    addable = registry.unlisted_remotes(
+        projects=projects, slug=found.slug, remotes=checkout_remotes
+    ).addable
+    if not addable:
+        return found, ""
+    try:
+        # The whole set, since the check under the lock needs the remotes the entry shares.
+        registry.add_remotes(vault=vault, slug=found.slug, remotes=checkout_remotes)
+    # The person asked which project this is, which is answered whether or not the save works.
+    except (OSError, registry.RegistryError) as error:
+        return found, (
+            f"could not add remotes {', '.join(addable)} to project {found.slug!r} "
+            f"in registry.toml: {error}"
+        )
+    # Every addable remote is listed now, whether this call or a concurrent one saved it.
+    return replace(found, remotes=found.remotes + addable), ""

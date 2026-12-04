@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from sessionmemory.lib import roots
-from sessionmemory.lib.registry import Project, save
+from sessionmemory.lib.registry import Project, load, save
 from sessionmemory.lib.resolve import resolve
 
 
@@ -287,6 +287,81 @@ def test_a_worktree_records_its_main_checkout(tmp_path, monkeypatch, switch_mach
     resolve(vault, tmp_path / "wt")
 
     assert roots.load(vault) == {"gx": str(main)}
+
+
+def _fake_git(monkeypatch, repo_root, remotes) -> None:
+    """Make `resolve` see a checkout at `repo_root` with `remotes`."""
+    monkeypatch.setattr(
+        "sessionmemory.lib.resolve.git_context",
+        lambda _cwd: _FakeContext(repo_root=repo_root, remotes=remotes),
+    )
+
+
+def test_a_root_match_adds_the_checkout_remotes(tmp_path, monkeypatch):
+    """Record a remote added to a checkout after its project was registered without one."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    _register(vault, root=tmp_path, remotes=())
+    _fake_git(monkeypatch, repo_root=tmp_path, remotes=("github.com/nate/gx",))
+
+    result = resolve(vault, tmp_path)
+
+    assert result.slug == "gx"
+    assert result.matched_by == "root"
+    assert result.project.remotes == ("github.com/nate/gx",)
+    assert load(vault)["gx"].remotes == ("github.com/nate/gx",)
+
+
+def test_a_remote_match_adds_a_new_remote(tmp_path, monkeypatch):
+    """Record a second remote beside the one the project was registered with."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    _register(vault, root=tmp_path)
+    _fake_git(monkeypatch, repo_root=tmp_path, remotes=("github.com/nate/gx", "gitlab.com/nate/gx"))
+
+    resolve(vault, tmp_path)
+
+    assert load(vault)["gx"].remotes == ("github.com/nate/gx", "gitlab.com/nate/gx")
+
+
+def test_a_remote_another_project_owns_is_not_added(tmp_path, monkeypatch):
+    """Leave a remote with the project that lists it, never giving it a second owner."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    save(
+        vault,
+        {
+            "gx": Project(slug="gx", remotes=("github.com/nate/gx",), root=str(tmp_path)),
+            "fork": Project(slug="fork", remotes=("github.com/up/fork",), root=""),
+        },
+    )
+    # The checkout matches both projects by remote, so whichever one it resolves to, the
+    # other remote belongs to the project it did not resolve to.
+    _fake_git(monkeypatch, repo_root=tmp_path, remotes=("github.com/nate/gx", "github.com/up/fork"))
+
+    resolve(vault, tmp_path)
+
+    assert load(vault)["gx"].remotes == ("github.com/nate/gx",)
+    assert load(vault)["fork"].remotes == ("github.com/up/fork",)
+
+
+def test_a_registry_write_failure_does_not_fail_resolve(tmp_path, monkeypatch):
+    """Still answer which project a checkout is when its new remotes cannot be saved."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    _register(vault, root=tmp_path, remotes=())
+    _fake_git(monkeypatch, repo_root=tmp_path, remotes=("github.com/nate/gx",))
+
+    def read_only(**_kwargs: object) -> tuple[str, ...]:
+        msg = "read-only file system"
+        raise OSError(msg)
+
+    monkeypatch.setattr("sessionmemory.lib.registry.add_remotes", read_only)
+
+    result = resolve(vault, tmp_path)
+
+    assert result.slug == "gx"
+    assert "read-only file system" in result.remotes_not_saved
 
 
 class _FakeContext:

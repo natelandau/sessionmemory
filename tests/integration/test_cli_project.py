@@ -1009,3 +1009,39 @@ def test_an_unwritable_roots_file_fails_cleanly(vault, repo, tmp_path, monkeypat
     assert result.exit_code == 1
     assert result.exception is None or isinstance(result.exception, SystemExit)
     assert "roots.toml cannot be written" in result.output
+
+
+def test_a_remote_added_after_registration_reaches_the_registry(vault, tmp_path):
+    """Record a remote a project gets after it is registered, so other machines can find it."""
+    root = tmp_path / "local-first"
+    root.mkdir()
+    _run("init", "-q", ".", cwd=root)
+    _run("commit", "-q", "--allow-empty", "-m", "init", cwd=root)
+    assert runner.invoke(app, ["project", "register", "--cwd", str(root)]).exit_code == 0
+    _run("remote", "add", "origin", REMOTE, cwd=root)
+
+    result = runner.invoke(app, ["project", "--cwd", str(root), "--json"])
+
+    assert json.loads(result.stdout)["slug"] == "local-first"
+    assert registry.load(vault)["local-first"].remotes == (registry.normalize_remote(REMOTE),)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_an_unsaved_remote_warns_without_failing_the_command(vault, tmp_path):
+    """Keep a command's output intact and warn on stderr when the registry is read-only."""
+    root = tmp_path / "local-first"
+    root.mkdir()
+    _run("init", "-q", ".", cwd=root)
+    _run("commit", "-q", "--allow-empty", "-m", "init", cwd=root)
+    assert runner.invoke(app, ["project", "register", "--cwd", str(root)]).exit_code == 0
+    _run("remote", "add", "origin", REMOTE, cwd=root)
+    system = vault / paths_lib.SYSTEM_DIR
+    system.chmod(0o555)
+    try:
+        result = runner.invoke(app, ["project", "--cwd", str(root), "--json"])
+    finally:
+        system.chmod(0o755)
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["slug"] == "local-first"
+    assert "could not add remotes" in result.stderr

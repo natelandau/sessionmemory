@@ -57,6 +57,14 @@ variable is set. A git repository with a remote finds its project on any machine
 the first command run in it records the checkout's path. A folder with no remote joins
 its project on another machine through `sessionmemory project register --slug`.
 
+A project's remotes in the registry grow with its checkouts. If a checkout has a remote
+that the registry does not list, such as a remote added after the project was registered,
+the next command run in the checkout adds it. Other machines can then find the project
+by that remote. The registry never removes a remote, because a checkout on another
+machine can still use it. If the registry lists remotes for the project and the checkout
+shares none of them, for example after the repository moved to another host, the command
+adds nothing and `sessionmemory doctor` reports the checkout.
+
 ## A page
 
 A page is markdown with five frontmatter fields. Three of them are mechanical, and the

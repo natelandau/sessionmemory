@@ -6,6 +6,10 @@ is true on one machine only, so `load` fills `Project.root` from `lib/roots.py` 
 `save` writes it there. A `root` key left in `registry.toml` by an older version moves to
 this machine when its directory exists here, and the next save drops it.
 
+A project's remotes are recorded at registration and grow afterwards: a project often
+gets its remote after it is registered, and `add_remotes` adds any remote a checkout has
+that the entry lacks. Remotes are never removed, since another machine can still use one.
+
 Remotes are the primary key because they survive a repository being moved or cloned
 again, which a filesystem path does not. Normalization strips everything that varies
 between equivalent spellings of one URL: scheme, credentials, port, trailing `.git`,
@@ -343,6 +347,114 @@ def mark_reviewed(vault: Path, slug: str, day: str) -> None:
             msg = f"project {slug!r} is not registered"
             raise RegistryError(msg)
         save(vault, {**projects, slug: replace(projects[slug], reviewed=day)})
+
+
+@dataclass(frozen=True)
+class OwnedRemote:
+    """A checkout remote that another project's registry entry lists.
+
+    Attributes:
+        remote (str): The normalized remote.
+        owner (str): The slug of the project that lists it.
+    """
+
+    remote: str
+    owner: str
+
+
+@dataclass(frozen=True)
+class UnlistedRemotes:
+    """A checkout's remotes that its project's registry entry does not list.
+
+    Attributes:
+        addable (tuple[str, ...]): Remotes no project lists, safe to add to the entry.
+        owned_elsewhere (tuple[OwnedRemote, ...]): Remotes another project lists.
+        unconfirmed (tuple[str, ...]): Remotes no project lists, held back because the
+            entry lists remotes and the checkout shares none of them.
+    """
+
+    addable: tuple[str, ...]
+    owned_elsewhere: tuple[OwnedRemote, ...]
+    unconfirmed: tuple[str, ...]
+
+
+def unlisted_remotes(
+    projects: Mapping[str, Project], slug: str, remotes: Iterable[str]
+) -> UnlistedRemotes:
+    """Compare a checkout's remotes with its project's entry, to learn what to add.
+
+    A remote another project lists is never offered for adding, since a remote is how a
+    project is found and two owners would make that lookup ambiguous. When the entry
+    lists remotes and the checkout shares none of them, nothing shows the checkout is the
+    same repository: a different repository cloned into the project's old folder looks
+    exactly like this. Its remotes are held back as unconfirmed for the person to decide,
+    at the cost of a repository whose only remote moved to another host.
+
+    Args:
+        projects (Mapping[str, Project]): The loaded registry.
+        slug (str): The project the checkout belongs to.
+        remotes (Iterable[str]): The checkout's normalized remotes.
+
+    Returns:
+        UnlistedRemotes: The remotes the entry lacks, split by whether they can be added.
+    """
+    owners = {
+        remote: other.slug
+        for other in projects.values()
+        if other.slug != slug
+        for remote in other.remotes
+    }
+    listed = set(projects[slug].remotes)
+    checkout = tuple(dict.fromkeys(remotes))
+    unlisted = [remote for remote in checkout if remote not in listed]
+    free = tuple(remote for remote in unlisted if remote not in owners)
+    confirmed = not listed or not listed.isdisjoint(checkout)
+    return UnlistedRemotes(
+        addable=free if confirmed else (),
+        unconfirmed=() if confirmed else free,
+        owned_elsewhere=tuple(
+            OwnedRemote(remote=remote, owner=owners[remote])
+            for remote in unlisted
+            if remote in owners
+        ),
+    )
+
+
+def add_remotes(vault: Path, slug: str, remotes: Iterable[str]) -> tuple[str, ...]:
+    """Add the remotes a checkout has and its project's entry lacks.
+
+    Call it whenever a checkout's remotes are known, so a remote added after registration
+    lets a clone on another machine find the project. Existing remotes are never removed,
+    since another machine's checkout can still use them. The registry is written only
+    when something is added.
+
+    Args:
+        vault (Path): The vault root.
+        slug (str): The registered project.
+        remotes (Iterable[str]): The checkout's normalized remotes.
+
+    Returns:
+        tuple[str, ...]: The remotes added, empty when the entry already listed them all.
+
+    Raises:
+        RegistryError: If the slug is not registered.
+    """
+    wanted = tuple(remotes)
+    # Compared again under the lock, since another process can add the same remotes
+    # between the caller's read and this one.
+    with locked(vault):
+        projects = load(vault)
+        if slug not in projects:
+            msg = f"project {slug!r} is not registered"
+            raise RegistryError(msg)
+        added = unlisted_remotes(projects=projects, slug=slug, remotes=wanted).addable
+        if added:
+            project = projects[slug]
+            save(
+                vault=vault,
+                projects={**projects, slug: replace(project, remotes=project.remotes + added)},
+            )
+    return added
 
 
 def find_by_remote(projects: Mapping[str, Project], remotes: Iterable[str]) -> Project | None:

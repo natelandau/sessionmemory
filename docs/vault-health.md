@@ -148,6 +148,62 @@ For an AI agent's help, paste the output of: sessionmemory --prompt
 Delete the `old-service` line from `~/.local/state/sessionmemory/roots.toml`. If
 `$XDG_STATE_HOME` is set, the file is `$XDG_STATE_HOME/sessionmemory/roots.toml`.
 
+A project's checkout on this machine has a git remote that the registry does not list,
+for example a remote added after the project was registered:
+
+```
+1 suggestion
+invoice-api
+  project  checkout ~/repos/invoice-api has remotes the registry lacks:
+           github.com/acme/invoice-api; run: sessionmemory project --cwd
+           ~/repos/invoice-api
+For an AI agent's help, paste the output of: sessionmemory --prompt
+```
+
+Run the command the finding names. It adds the remote, and a clone of the repository on
+another machine then finds the project. Any command that works with the current project,
+such as `search` or `new`, adds it too.
+
+A project's checkout shares none of the remotes that the registry lists for the project,
+for example after the repository moved to another host:
+
+```
+1 suggestion
+invoice-api
+  project  checkout ~/repos/invoice-api shares no remote with project 'invoice-api',
+           which lists gitea.example.org/acme/invoice-api, so its remotes
+           github.com/acme/invoice-api are not added; if the repository moved, add them
+           to the project's remotes in _system/registry.toml; if it is a different
+           repository, delete the invoice-api line from this machine's roots.toml and
+           register it
+For an AI agent's help, paste the output of: sessionmemory --prompt
+```
+
+The CLI does not add these remotes, because a different repository cloned into the
+project's folder looks the same. If the repository moved, add the remote to the
+project's `remotes` list in `_system/registry.toml`. If the folder holds a different
+repository, delete the project's line from this machine's `roots.toml`, then run
+`sessionmemory project register --cwd .` in the folder.
+
+A project's checkout has a git remote that a different project lists:
+
+```
+1 suggestion
+invoice-api
+  project  checkout ~/repos/invoice-api has remote github.com/acme/payments, which
+           project 'payments' lists, so commands in this checkout can resolve to
+           'payments'; remove the remote from the project that should not have it, in
+           the checkout or in _system/registry.toml
+For an AI agent's help, paste the output of: sessionmemory --prompt
+```
+
+A remote identifies one project, so the CLI does not add this remote. Until you correct
+it, commands in this checkout can use the memory of the other project. Decide which
+project the remote belongs to. If the checkout must not have it, remove it with
+`git remote remove`. If the other project must not list it, delete it from that
+project's `remotes` in `_system/registry.toml`. The next command run in the checkout
+then adds the remote to its own project.
+
 ### `registry`
 
 The vault's `_system/registry.toml` cannot be read. The finding is grouped under

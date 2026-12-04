@@ -174,6 +174,88 @@ def test_dead_projects_reports_a_malformed_registry(tmp_path):
     assert findings[0].check == "registry"
 
 
+def _checkout_with_origin(tmp_path, name: str, url: str) -> Path:
+    """Build a git checkout whose origin is `url`."""
+    root = tmp_path / name
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "."], cwd=root, check=True)
+    subprocess.run(["git", "remote", "add", "origin", url], cwd=root, check=True)
+    return root
+
+
+def test_unlisted_remotes_reports_a_remote_the_registry_lacks(tmp_path):
+    """Report a checkout remote its project's entry lacks, so another machine can find it."""
+    checkout = _checkout_with_origin(tmp_path, "gx", "https://github.com/nate/gx.git")
+    registry.save(tmp_path, {"gx": registry.Project(slug="gx", remotes=(), root=str(checkout))})
+
+    findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
+
+    assert [(f.check, f.path) for f in findings] == [("project", "gx")]
+    assert "github.com/nate/gx" in findings[0].message
+
+
+def test_unlisted_remotes_reports_a_remote_another_project_owns(tmp_path):
+    """Name the project that owns a checkout's remote, since commands there can resolve to it."""
+    checkout = _checkout_with_origin(tmp_path, "gx", "https://github.com/nate/gx.git")
+    registry.save(
+        tmp_path,
+        {
+            "gx": registry.Project(slug="gx", remotes=(), root=str(checkout)),
+            "other": registry.Project(slug="other", remotes=("github.com/nate/gx",), root=""),
+        },
+    )
+
+    findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
+
+    assert [f.path for f in findings] == ["gx"]
+    assert "'other'" in findings[0].message
+
+
+def test_unlisted_remotes_reports_a_checkout_that_shares_no_listed_remote(tmp_path):
+    """Ask the person about a checkout whose remotes all differ from its project's."""
+    checkout = _checkout_with_origin(tmp_path, "gx", "https://github.com/nate/gx.git")
+    registry.save(
+        tmp_path,
+        {"gx": registry.Project(slug="gx", remotes=("gitea.lan/nate/gx",), root=str(checkout))},
+    )
+
+    findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
+
+    assert [f.path for f in findings] == ["gx"]
+    assert "github.com/nate/gx" in findings[0].message
+    assert "gitea.lan/nate/gx" in findings[0].message
+
+
+def test_unlisted_remotes_ignores_a_project_with_no_root_here(tmp_path, switch_machine):
+    """Say nothing about a project whose checkout is on another machine."""
+    checkout = _checkout_with_origin(tmp_path, "gx", "https://github.com/nate/gx.git")
+    registry.save(tmp_path, {"gx": registry.Project(slug="gx", remotes=(), root=str(checkout))})
+    switch_machine()
+
+    assert doctor.unlisted_remotes(tmp_path, StubEmbedder()) == []
+
+
+def test_unlisted_remotes_ignores_a_root_inside_another_repository(tmp_path):
+    """Say nothing about a root below a repository's top, since no command adds its remotes."""
+    outer = _checkout_with_origin(tmp_path, "outer", "https://github.com/nate/dotfiles.git")
+    folder = outer / "notes"
+    folder.mkdir()
+    registry.save(tmp_path, {"notes": registry.Project(slug="notes", remotes=(), root=str(folder))})
+
+    assert doctor.unlisted_remotes(tmp_path, StubEmbedder()) == []
+
+
+def test_unlisted_remotes_is_quiet_when_the_registry_matches(tmp_path):
+    """Say nothing when the entry lists every remote the checkout has."""
+    checkout = _checkout_with_origin(tmp_path, "gx", "https://github.com/nate/gx.git")
+    registry.save(
+        tmp_path,
+        {"gx": registry.Project(slug="gx", remotes=("github.com/nate/gx",), root=str(checkout))},
+    )
+
+    assert doctor.unlisted_remotes(tmp_path, StubEmbedder()) == []
+
+
 def test_stale_indexes_reports_an_unreadable_index_and_a_stale_one(tmp_path):
     """Verify a non-database file and an index behind its pages are both reported."""
     learnings = _learnings(tmp_path)

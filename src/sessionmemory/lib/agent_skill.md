@@ -90,6 +90,10 @@ one table per vault path, mapping slug to checkout root.
 
 - A git repository with a remote needs nothing. The first command run in it finds the
   project and records this machine's root.
+- A registered repository that gains a remote needs nothing. The next command run in it
+  adds the remote to `registry.toml`, unless another project lists that remote, or the
+  project lists remotes and the checkout shares none of them. Edit a project's `remotes`
+  by hand only to resolve one of those two `doctor` findings, after the person decides.
 - A directory `sessionmemory project --json --cwd <dir>` reports unregistered, including
   a git repository with no remote, which the plugin never registers: read
   `registry.toml` before registering. If a slug matches the directory's name or its
@@ -163,6 +167,9 @@ finding is a suggestion, and the command always exits 0.
 | `datetime`    | A frontmatter date is unquoted                          | Quote the value.                                                           |
 | `project`     | This machine's root for a project no longer exists      | Ask whether it moved (see the registry section) or is gone (remove the entry). |
 | `project`     | `roots.toml` holds a root for a slug the registry lacks | Delete that line from this machine's `roots.toml`.                         |
+| `project`     | A checkout has a remote its registry entry lacks        | Run `sessionmemory project --cwd <root>`, which adds it.                   |
+| `project`     | A checkout has a remote another project lists           | Ask which project keeps it; remove it from the other (git or registry).    |
+| `project`     | A checkout shares no remote with its project's entry    | Ask: moved host (add remote to entry) or other repo (drop root, register). |
 | `registry`    | `registry.toml` or `roots.toml` cannot be read          | Fix the named file by hand. Every other command fails until then.          |
 | `backlog`     | A backlog line is ticked `- [x]`                        | Delete the line and its detail.                                            |
 | `reference`   | A file names a vault file that does not exist           | Correct the name, write the missing file, or remove the mention.           |

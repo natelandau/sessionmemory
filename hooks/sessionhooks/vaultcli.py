@@ -57,8 +57,8 @@ MARKER = Path("_system") / "vault.toml"
 # its embedding model on a search, short enough that a wedged CLI cannot hold a hook open.
 TIMEOUT = 25
 
-# `project` reads registry.toml and opens neither the index nor the embedding
-# model, so it never needs the full budget above; a caller checking registration
+# `project` reads registry.toml, writes it only to add a checkout's new remote, and
+# opens neither the index nor the embedding model, so it never needs the full budget above; a caller checking registration
 # alone should not risk doubling a session-start hook's total wait.
 RESOLVE_TIMEOUT = 5
 

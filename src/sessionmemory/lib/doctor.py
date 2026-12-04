@@ -21,6 +21,7 @@ from sessionmemory.lib import (
     commits,
     field,
     fieldindex,
+    gitinfo,
     localdeclined,
     localmanifest,
     localmd,
@@ -214,6 +215,62 @@ def dead_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
         if slug not in projects
     ]
     return dead + stray
+
+
+def unlisted_remotes(vault: Path, _embedder: Embedder) -> list[Finding]:
+    """Report checkouts on this machine whose git remotes their registry entry lacks.
+
+    Running a project command in such a checkout adds a remote no other project lists, so
+    this covers the checkouts no command has visited since the remote was added. A remote
+    another project lists is never added, and the person decides which project keeps it.
+    """
+    try:
+        projects = registry.load(vault)
+    except (registry.RegistryError, roots.RootsError):
+        # dead_projects reports an unreadable registry.
+        return []
+    findings: list[Finding] = []
+    for slug, project in sorted(projects.items()):
+        if not project.root_exists:
+            continue
+        context = gitinfo.git_context(Path(project.root))
+        # A root registered outside git can sit inside another repository, whose remotes
+        # resolve never adds to this project, so reporting them would never clear.
+        if context.repo_root != Path(project.root).resolve():
+            continue
+        unlisted = registry.unlisted_remotes(projects=projects, slug=slug, remotes=context.remotes)
+        messages = (
+            [
+                (
+                    f"checkout {project.root} has remotes the registry lacks: "
+                    f"{', '.join(unlisted.addable)}; run: sessionmemory project --cwd "
+                    f"{shlex.quote(project.root)}"
+                )
+            ]
+            if unlisted.addable
+            else []
+        )
+        if unlisted.unconfirmed:
+            messages.append(
+                f"checkout {project.root} shares no remote with project {slug!r}, which lists "
+                f"{', '.join(project.remotes)}, so its remotes "
+                f"{', '.join(unlisted.unconfirmed)} are not added; if the repository moved, "
+                "add them to the project's remotes in _system/registry.toml; if it is a "
+                f"different repository, delete the {slug} line from this machine's roots.toml "
+                "and register it"
+            )
+        messages.extend(
+            f"checkout {project.root} has remote {owned.remote}, which project "
+            f"{owned.owner!r} lists, so commands in this checkout can resolve to "
+            f"{owned.owner!r}; remove the remote from the project that should not have it, "
+            "in the checkout or in _system/registry.toml"
+            for owned in unlisted.owned_elsewhere
+        )
+        findings.extend(
+            Finding(check="project", path=slug, message=message, project=slug)
+            for message in messages
+        )
+    return findings
 
 
 def ticked_backlog_lines(vault: Path, _embedder: Embedder) -> list[Finding]:
@@ -774,6 +831,7 @@ CHECKS: tuple[Callable[[Path, Embedder], list[Finding]], ...] = (
     malformed_frontmatter,
     unquoted_datetimes,
     dead_projects,
+    unlisted_remotes,
     ticked_backlog_lines,
     dangling_references,
     spec_statuses,

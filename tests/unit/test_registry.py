@@ -479,3 +479,83 @@ def test_two_locked_writers_in_sequence_keep_both_entries(tmp_path):
             registry.save(tmp_path, projects)
     # Then both entries survive
     assert sorted(registry.load(tmp_path)) == ["a", "b"]
+
+
+_TWO_PROJECTS = {
+    "gx": Project(slug="gx", remotes=("github.com/nate/gx",), root=""),
+    "fork": Project(slug="fork", remotes=("github.com/up/fork",), root=""),
+}
+
+
+@pytest.mark.parametrize(
+    ("remotes", "addable", "owned_elsewhere", "unconfirmed"),
+    [
+        (("github.com/nate/gx",), (), (), ()),
+        (("github.com/nate/gx", "gitlab.com/nate/gx"), ("gitlab.com/nate/gx",), (), ()),
+        (
+            ("github.com/nate/gx", "github.com/up/fork"),
+            (),
+            (registry.OwnedRemote(remote="github.com/up/fork", owner="fork"),),
+            (),
+        ),
+        (
+            ("gitlab.com/nate/gx", "github.com/up/fork"),
+            (),
+            (registry.OwnedRemote(remote="github.com/up/fork", owner="fork"),),
+            ("gitlab.com/nate/gx",),
+        ),
+        (("gitlab.com/nate/gx",), (), (), ("gitlab.com/nate/gx",)),
+        ((), (), (), ()),
+    ],
+)
+def test_unlisted_remotes_sorts_each_remote_the_entry_lacks(
+    remotes, addable, owned_elsewhere, unconfirmed
+):
+    """Offer a remote only to a project the checkout shares a remote with, and no other owns."""
+    found = registry.unlisted_remotes(projects=_TWO_PROJECTS, slug="gx", remotes=remotes)
+
+    assert found.addable == addable
+    assert found.owned_elsewhere == owned_elsewhere
+    assert found.unconfirmed == unconfirmed
+
+
+def test_unlisted_remotes_offers_every_remote_to_an_entry_with_none():
+    """Add a first remote to a project registered before it had one."""
+    projects = {"gx": Project(slug="gx", remotes=(), root="")}
+
+    found = registry.unlisted_remotes(projects=projects, slug="gx", remotes=["github.com/nate/gx"])
+
+    assert found.addable == ("github.com/nate/gx",)
+    assert found.unconfirmed == ()
+
+
+def test_add_remotes_appends_and_saves(tmp_path):
+    """Store a remote the project gained after registration, after the ones it had."""
+    save(tmp_path, {"gx": Project(slug="gx", remotes=("gitea.lan/nate/gx",), root="")})
+
+    added = registry.add_remotes(
+        vault=tmp_path, slug="gx", remotes=["gitea.lan/nate/gx", "github.com/nate/gx"]
+    )
+
+    assert added == ("github.com/nate/gx",)
+    assert load(tmp_path)["gx"].remotes == ("gitea.lan/nate/gx", "github.com/nate/gx")
+
+
+def test_add_remotes_does_not_write_when_nothing_is_missing(tmp_path, monkeypatch):
+    """Leave the shared registry untouched when the project already lists every remote."""
+    save(tmp_path, _TWO_PROJECTS)
+
+    def refuse(*_args: object) -> None:
+        raise AssertionError
+
+    monkeypatch.setattr(registry, "save", refuse)
+
+    assert registry.add_remotes(vault=tmp_path, slug="gx", remotes=["github.com/nate/gx"]) == ()
+
+
+def test_add_remotes_rejects_an_unregistered_slug(tmp_path):
+    """Refuse to add remotes to a project the registry does not hold."""
+    save(tmp_path, _TWO_PROJECTS)
+
+    with pytest.raises(RegistryError, match="'nope' is not registered"):
+        registry.add_remotes(vault=tmp_path, slug="nope", remotes=["github.com/nate/nope"])
