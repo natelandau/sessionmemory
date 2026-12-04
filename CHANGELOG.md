@@ -1,3 +1,16 @@
+## v0.22.0 (2026-12-04)
+
+### Feat
+
+- **local**: keep settings paths portable between machines (#36)
+- **plugin**: sync the vault with its git remote (#34)
+- **project**: learn a project's new git remotes
+- **project**: keep project roots per machine (#33)
+
+### Fix
+
+- **local**: use the main checkout's settings in a worktree (#35)
+
 ## v0.21.2 (2026-11-22)
 
 ### Refactor
