@@ -336,17 +336,18 @@ def fail(message: str, details: list[str] | None = None) -> NoReturn:
 
 
 def report_malformed_registry(vault: Path, error: registry.RegistryError) -> NoReturn:
-    """Report a malformed registry.toml and exit non-zero.
+    """Report a registry.toml, or this machine's roots file, that cannot be used, and exit.
 
     Args:
         vault (Path): The vault root.
-        error (registry.RegistryError): The error raised while loading the registry.
+        error (registry.RegistryError): The error raised while loading or saving the
+            registry.
 
     Raises:
         Exit: Always, with code 1.
     """
-    path = vault / SYSTEM_DIR / registry.REGISTRY_FILE
-    pp.error(f"{path} is malformed: {error}")
+    path = error.path or vault / SYSTEM_DIR / registry.REGISTRY_FILE
+    pp.error(f"{path} cannot be used: {error}")
     raise typer.Exit(1) from error
 
 

@@ -14,11 +14,15 @@ tree for a working directory to belong to.
 
 A worktree always resolves to its parent project, because the repository root comes from
 `--git-common-dir`.
+
+A remote match is how a project registered on another machine is first met here, so when
+this machine has no usable root for it, the repository root is recorded as this
+machine's root. That write touches only the machine-local roots file, never the vault.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from sessionmemory.lib import registry
@@ -32,7 +36,11 @@ MatchKey = Literal["remote", "root", "path"]
 
 @dataclass(frozen=True)
 class Resolution:
-    """Which project a working directory belongs to, and which key matched it, if any."""
+    """Which project a working directory belongs to, and which key matched it, if any.
+
+    `remotes` are the checkout's own normalized git remotes, registered or not, since a
+    remote is what identifies a repository as the same project on every machine.
+    """
 
     slug: str | None
     registered: bool
@@ -41,6 +49,7 @@ class Resolution:
     worktree_root: Path | None
     is_worktree: bool
     matched_by: MatchKey | None = None
+    remotes: tuple[str, ...] = ()
 
 
 def resolve(vault: Path, cwd: Path) -> Resolution:
@@ -58,6 +67,9 @@ def resolve(vault: Path, cwd: Path) -> Resolution:
 
     found = registry.find_by_remote(projects, context.remotes)
     matched_by: MatchKey | None = "remote" if found is not None else None
+    if found is not None and not found.root_exists and context.repo_root is not None:
+        registry.record_roots(vault=vault, recorded={found.slug: str(context.repo_root)})
+        found = replace(found, root=str(context.repo_root))
 
     if found is None and context.repo_root is not None:
         found = registry.find_by_root(projects, str(context.repo_root))
@@ -75,6 +87,7 @@ def resolve(vault: Path, cwd: Path) -> Resolution:
             repo_root=context.repo_root,
             worktree_root=context.worktree_root,
             is_worktree=context.is_worktree,
+            remotes=tuple(context.remotes),
         )
 
     return Resolution(
@@ -85,4 +98,5 @@ def resolve(vault: Path, cwd: Path) -> Resolution:
         worktree_root=context.worktree_root,
         is_worktree=context.is_worktree,
         matched_by=matched_by,
+        remotes=tuple(context.remotes),
     )

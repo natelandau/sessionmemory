@@ -1,5 +1,11 @@
 """The map from a checkout on disk to a project slug in the vault.
 
+`registry.toml` is shared by every machine that syncs the vault, so it holds only what
+is true everywhere: each slug's remotes and review date. Where a project's checkout sits
+is true on one machine only, so `load` fills `Project.root` from `lib/roots.py` and
+`save` writes it there. A `root` key left in `registry.toml` by an older version moves to
+this machine when its directory exists here, and the next save drops it.
+
 Remotes are the primary key because they survive a repository being moved or cloned
 again, which a filesystem path does not. Normalization strips everything that varies
 between equivalent spellings of one URL: scheme, credentials, port, trailing `.git`,
@@ -21,7 +27,7 @@ from typing import TYPE_CHECKING
 
 import tomli_w
 
-from sessionmemory.lib import atomic, ids
+from sessionmemory.lib import atomic, ids, roots
 from sessionmemory.lib.paths import SYSTEM_DIR
 
 if TYPE_CHECKING:
@@ -43,6 +49,16 @@ class RegistryError(ValueError):
     raise some other exception type) gets misreported as "your file is broken".
     """
 
+    def __init__(self, message: str, path: Path | None = None) -> None:
+        """Create the error.
+
+        Args:
+            message (str): What is wrong.
+            path (Path | None): The file at fault, or None for `registry.toml`.
+        """
+        super().__init__(message)
+        self.path = path
+
 
 @dataclass(frozen=True)
 class Project:
@@ -52,6 +68,26 @@ class Project:
     remotes: tuple[str, ...]
     root: str
     reviewed: str = ""
+
+    @property
+    def root_exists(self) -> bool:
+        """Whether this machine has the project's checkout, so its root can be used."""
+        return is_usable_root(self.root)
+
+
+def is_usable_root(root: str) -> bool:
+    """Report whether `root` names a checkout on this machine.
+
+    A relative root is never usable: resolving it would measure it from wherever the
+    process happens to be running.
+
+    Args:
+        root (str): A stored root, possibly empty.
+
+    Returns:
+        bool: True for an absolute path to an existing directory.
+    """
+    return bool(root) and Path(root).is_absolute() and Path(root).is_dir()
 
 
 def normalize_remote(url: str) -> str:
@@ -128,6 +164,58 @@ def _reviewed(value: object) -> str:
     return ""
 
 
+def _checked_entry(slug: str, entry: object) -> str:
+    """Refuse a registry entry whose shape `save` would never write.
+
+    Args:
+        slug (str): The entry's key.
+        entry (object): The raw value under that key.
+
+    Returns:
+        str: The entry's legacy `root`, or an empty string when it has none.
+
+    Raises:
+        RegistryError: When the entry is not a table, its slug is not a valid project
+            slug, or its `root` is not a string.
+    """
+    if not isinstance(entry, dict):
+        msg = f"registry entry {slug!r} must be a table, got {type(entry).__name__}"
+        raise RegistryError(msg)
+
+    try:
+        slug_shaped = slug == ids.slugify(slug)
+    except ValueError:
+        slug_shaped = False
+    if not slug_shaped:
+        # A slug names a directory under projects/, so one that survives no
+        # slugification, or slugifies to something else, could otherwise walk
+        # a project's files outside the vault.
+        msg = f"registry entry {slug!r} is not a valid project slug"
+        raise RegistryError(msg)
+
+    legacy_root = entry.get("root", "")
+    if not isinstance(legacy_root, str):
+        msg = f"registry entry {slug!r} has a malformed 'root' field"
+        raise RegistryError(msg)
+    return legacy_root
+
+
+def record_roots(vault: Path, recorded: Mapping[str, str]) -> None:
+    """Record this machine's roots for `vault`, so every caller reports a failure alike.
+
+    Args:
+        vault (Path): The vault root.
+        recorded (Mapping[str, str]): Slug to absolute root.
+
+    Raises:
+        RegistryError: When the roots file cannot be read or written, naming that file.
+    """
+    try:
+        roots.update(vault=vault, roots=recorded)
+    except roots.RootsError as error:
+        raise RegistryError(str(error), path=error.path) from error
+
+
 def load(vault: Path) -> dict[str, Project]:
     """Read the registry.
 
@@ -139,9 +227,14 @@ def load(vault: Path) -> dict[str, Project]:
 
     Raises:
         RegistryError: If the file is not valid TOML, the top-level `projects` table
-            is malformed, a registry entry is not a table, or one of its fields has
-            the wrong type.
+            is malformed, a registry entry is not a table, one of its fields has
+            the wrong type, or this machine's roots file cannot be read or written.
     """
+    try:
+        recorded = roots.load(vault)
+    except roots.RootsError as error:
+        raise RegistryError(str(error), path=error.path) from error
+
     path = vault / SYSTEM_DIR / REGISTRY_FILE
     if not path.is_file():
         return {}
@@ -158,26 +251,12 @@ def load(vault: Path) -> dict[str, Project]:
         raise RegistryError(msg)
 
     projects: dict[str, Project] = {}
+    migrated: dict[str, str] = {}
     for slug, entry in raw_projects.items():
-        if not isinstance(entry, dict):
-            msg = f"registry entry {slug!r} must be a table, got {type(entry).__name__}"
-            raise RegistryError(msg)
-
-        try:
-            slug_shaped = slug == ids.slugify(slug)
-        except ValueError:
-            slug_shaped = False
-        if not slug_shaped:
-            # A slug names a directory under projects/, so one that survives no
-            # slugification, or slugifies to something else, could otherwise walk
-            # a project's files outside the vault.
-            msg = f"registry entry {slug!r} is not a valid project slug"
-            raise RegistryError(msg)
-
-        root = entry.get("root", "")
-        if not isinstance(root, str):
-            msg = f"registry entry {slug!r} has a malformed 'root' field"
-            raise RegistryError(msg)
+        legacy_root = _checked_entry(slug, entry)
+        root = recorded.get(slug, "")
+        if not root and is_usable_root(legacy_root):
+            root = migrated[slug] = legacy_root
 
         projects[slug] = Project(
             slug=slug,
@@ -185,19 +264,24 @@ def load(vault: Path) -> dict[str, Project]:
             root=root,
             reviewed=_reviewed(entry.get("reviewed", "")),
         )
+    record_roots(vault=vault, recorded=migrated)
     return projects
 
 
 def save(vault: Path, projects: Mapping[str, Project]) -> None:
-    """Write the registry, replacing whatever was there.
+    """Write the registry, replacing whatever was there, and this machine's roots.
 
-    The write is atomic. A slug is permanent once notes carry it, and this file is the
+    Each non-empty root goes to this machine's roots file, never to `registry.toml`. The
+    write is atomic. A slug is permanent once notes carry it, and this file is the
     only record of which slug a project's existing notes were filed under, so a write
     interrupted partway through has to leave the previous mapping intact.
 
     Args:
         vault (Path): The vault root.
         projects (Mapping[str, Project]): Projects keyed by slug.
+
+    Raises:
+        RegistryError: When this machine's roots file cannot be read or written.
     """
     path = vault / SYSTEM_DIR / REGISTRY_FILE
 
@@ -205,13 +289,16 @@ def save(vault: Path, projects: Mapping[str, Project]) -> None:
         "projects": {
             slug: {
                 "remotes": list(project.remotes),
-                "root": project.root,
                 **({"reviewed": project.reviewed} if project.reviewed else {}),
             }
             for slug, project in sorted(projects.items())
         }
     }
     atomic.write_text(path, tomli_w.dumps(document))
+    record_roots(
+        vault=vault,
+        recorded={slug: project.root for slug, project in projects.items() if project.root},
+    )
 
 
 @contextlib.contextmanager

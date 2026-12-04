@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from sessionmemory.lib import registry
+from sessionmemory.lib import registry, roots
 from sessionmemory.lib.paths import SYSTEM_DIR
 from sessionmemory.lib.registry import (
     REGISTRY_FILE,
@@ -68,6 +68,76 @@ def test_save_then_load_round_trips(tmp_path):
     }
     save(tmp_path, projects)
     assert load(tmp_path) == projects
+
+
+def test_save_keeps_roots_out_of_the_registry_file(tmp_path):
+    """Verify roots go to the machine-local file, never to the shared registry."""
+    save(tmp_path, {"gx": Project(slug="gx", remotes=("github.com/nate/gx",), root="/r/gx")})
+
+    text = (tmp_path / SYSTEM_DIR / REGISTRY_FILE).read_text(encoding="utf-8")
+    assert "root" not in text
+    assert roots.load(tmp_path) == {"gx": "/r/gx"}
+
+
+def test_another_machine_sees_no_root(tmp_path, switch_machine):
+    """Verify a project registered elsewhere has its remotes but no root here."""
+    save(tmp_path, {"gx": Project(slug="gx", remotes=("github.com/nate/gx",), root="/r/gx")})
+    switch_machine()
+
+    project = load(tmp_path)["gx"]
+
+    assert project.root == ""
+    assert project.remotes == ("github.com/nate/gx",)
+
+
+@pytest.mark.parametrize(
+    ("legacy_exists", "recorded", "expected"),
+    [
+        (True, None, "legacy"),
+        (False, None, ""),
+        (True, "/elsewhere", "/elsewhere"),
+    ],
+)
+def test_load_migrates_a_legacy_root(tmp_path, legacy_exists, recorded, expected):
+    """Verify a root left in the registry moves to this machine only if it exists here."""
+    legacy = tmp_path / "checkout"
+    if legacy_exists:
+        legacy.mkdir()
+    if recorded is not None:
+        roots.update(tmp_path, {"gx": recorded})
+    _write_raw_registry(tmp_path, f'[projects.gx]\nremotes = []\nroot = "{legacy}"\n')
+
+    want = str(legacy) if expected == "legacy" else expected
+    assert load(tmp_path)["gx"].root == want
+    assert roots.load(tmp_path).get("gx", "") == want
+
+
+@pytest.mark.parametrize("registered", [True, False])
+def test_load_reports_a_malformed_roots_file(tmp_path, registered):
+    """Verify a broken roots file is reported as itself, with or without a registry."""
+    if registered:
+        save(tmp_path, {"gx": Project(slug="gx", remotes=(), root="/r/gx")})
+    roots.roots_path().parent.mkdir(parents=True, exist_ok=True)
+    roots.roots_path().write_text("not = valid = toml\n", encoding="utf-8")
+
+    with pytest.raises(RegistryError) as caught:
+        load(tmp_path)
+
+    assert caught.value.path == roots.roots_path()
+
+
+@pytest.mark.parametrize(
+    ("root", "expected"),
+    [("", False), ("missing", False), ("here", True), ("relative", False)],
+)
+def test_root_exists(tmp_path, monkeypatch, root, expected):
+    """Verify a usable root is an absolute path to a directory on this machine."""
+    (tmp_path / "here").mkdir()
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "here-too").mkdir()
+    value = {"": "", "relative": "here-too"}.get(root, str(tmp_path / root))
+
+    assert Project(slug="gx", remotes=(), root=value).root_exists is expected
 
 
 def test_load_missing_registry_returns_empty(tmp_path):
@@ -291,7 +361,7 @@ def test_load_ignores_a_legacy_tags_key(tmp_path):
         encoding="utf-8",
     )
 
-    assert registry.load(tmp_path)["demo"].root == "/r"
+    assert registry.load(tmp_path)["demo"].remotes == ("example.org/n/demo",)
 
 
 def test_save_then_load_round_trips_the_review_date(tmp_path):

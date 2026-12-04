@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 
+from sessionmemory.lib import roots
 from sessionmemory.lib.registry import Project, save
 from sessionmemory.lib.resolve import resolve
 
@@ -224,6 +225,68 @@ def test_end_to_end_with_a_real_repository_and_a_symlinked_registry_root(tmp_pat
     result = resolve(vault, link)
     assert result.slug == "gx"
     assert result.registered
+
+
+def test_a_remote_match_records_a_missing_root(tmp_path, monkeypatch, switch_machine):
+    """Record this machine's checkout the first time a project registered elsewhere is used."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    _register(vault, root="/other-machine/gx")
+    switch_machine()
+    checkout = tmp_path / "gx"
+    checkout.mkdir()
+    monkeypatch.setattr(
+        "sessionmemory.lib.resolve.git_context",
+        lambda _cwd: _FakeContext(repo_root=checkout, remotes=("github.com/nate/gx",)),
+    )
+
+    result = resolve(vault, checkout)
+
+    assert result.project.root == str(checkout)
+    assert roots.load(vault) == {"gx": str(checkout)}
+
+
+@pytest.mark.parametrize(("stored_exists", "expected"), [(True, "stored"), (False, "checkout")])
+def test_a_remote_match_replaces_only_a_dead_root(tmp_path, monkeypatch, stored_exists, expected):
+    """Keep a root that still exists here, and replace one whose directory is gone."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    stored = tmp_path / "stored"
+    if stored_exists:
+        stored.mkdir()
+    _register(vault, root=stored)
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    monkeypatch.setattr(
+        "sessionmemory.lib.resolve.git_context",
+        lambda _cwd: _FakeContext(repo_root=checkout, remotes=("github.com/nate/gx",)),
+    )
+
+    result = resolve(vault, checkout)
+
+    want = str(stored if expected == "stored" else checkout)
+    assert result.project.root == want
+    assert roots.load(vault) == {"gx": want}
+
+
+def test_a_worktree_records_its_main_checkout(tmp_path, monkeypatch, switch_machine):
+    """Record the main checkout, never a linked worktree, as this machine's root."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    _register(vault, root="/other-machine/gx")
+    switch_machine()
+    main = tmp_path / "gx"
+    main.mkdir()
+    monkeypatch.setattr(
+        "sessionmemory.lib.resolve.git_context",
+        lambda _cwd: _FakeContext(
+            repo_root=main, remotes=("github.com/nate/gx",), worktree_root=tmp_path / "wt"
+        ),
+    )
+
+    resolve(vault, tmp_path / "wt")
+
+    assert roots.load(vault) == {"gx": str(main)}
 
 
 class _FakeContext:
