@@ -58,6 +58,7 @@ def _report(
     *,
     as_json: bool,
     resolved: Resolution | None = None,
+    connected: bool | None = None,
 ) -> None:
     """Print the entry as it now stands, and exit non-zero when there is none.
 
@@ -72,6 +73,8 @@ def _report(
         as_json (bool): Emit the payload instead of prose.
         resolved (Resolution | None): The directory's resolution when the caller already
             has one, or None to resolve it here.
+        connected (bool | None): For a registration, whether it joined a project already
+            in the registry, emitted as `connected` in the JSON. None for other actions.
 
     Raises:
         Exit: With code 1 when the directory is not registered.
@@ -88,6 +91,8 @@ def _report(
                 "is_worktree": result.is_worktree,
                 "project_dir": project_paths.get("project_dir"),
                 "paths": project_paths,
+                "remotes": list(result.remotes),
+                **({"connected": connected} if connected is not None else {}),
             }
         )
     elif result.slug:
@@ -107,25 +112,28 @@ def _report(
 
 
 def _free_slug(vault: Path, found: registration.Candidate, slug: str | None) -> str | None:
-    """Ask a person at a terminal for another slug while the one in hand is taken.
+    """Ask a person at a terminal for another slug while the derived one is taken.
 
     The registry is read without its lock, since a person may take a while to answer;
     registration still checks the slug again under the lock.
 
     Returns:
-        str | None: A slug no project holds, or `slug` unchanged when the directory is
-            already registered and registration will refuse it anyway.
+        str | None: A slug no project holds, or `slug` unchanged when it was given
+            explicitly or the directory is already registered.
 
     Raises:
         Exit: When the person cancels the prompt.
     """
     projects = _load(vault)
-    if registration.existing(projects, found):
+    # An explicit slug that is taken asks to connect, which registration decides.
+    if registration.existing(projects, found) or slug is not None:
         return slug
-    wanted = slug if slug is not None else registration.derive_slug(found)
+    wanted = registration.derive_slug(found)
     problem = f"slug {wanted!r} is already in use"
+    hint = registration.connect_hint(projects=projects, slug=wanted, found=found)
     while wanted in projects:
-        pp.warning(problem)
+        pp.warning(problem, details=[hint] if hint else None)
+        hint = None
         answer = _common.ask_text("Another slug for this project")
         if answer is None:
             raise typer.Exit(1)
@@ -137,8 +145,14 @@ def _free_slug(vault: Path, found: registration.Candidate, slug: str | None) -> 
     return wanted
 
 
-def _register(vault: Path, found: registration.Candidate, slug: str | None) -> None:
+def _register(
+    vault: Path, found: registration.Candidate, slug: str | None
+) -> registration.Registered:
     """Record a directory in the vault registry, on a terminal swapping a taken slug.
+
+    Returns:
+        registration.Registered: The slug used, and whether the directory connected to a
+            project already in the registry.
 
     Raises:
         Exit: When the slug is malformed or taken, the directory is already registered,
@@ -166,6 +180,7 @@ def _register(vault: Path, found: registration.Candidate, slug: str | None) -> N
                 f"remove it from the registry if you meant to use {enclosing!r}",
             ],
         )
+    return registered
 
 
 def _candidate(target: Path) -> registration.Candidate:
@@ -258,8 +273,11 @@ def register_command(
     """
     vault = require_vault()
     target = target_dir(cwd)
-    _register(vault, _candidate(target), slug)
-    _report(vault, target, "registered", as_json=as_json)
+    registered = _register(vault, _candidate(target), slug)
+    action = "connected to" if registered.connected else "registered"
+    _report(
+        vault=vault, target=target, action=action, as_json=as_json, connected=registered.connected
+    )
 
 
 @app.command("mark-reviewed")
@@ -274,6 +292,9 @@ def mark_reviewed_command(cwd: Path | None = CWD_OPTION, *, as_json: bool = JSON
     action: str | None = None
     resolved = resolve_or_exit(vault, target)
     if resolved.slug:
-        registry.mark_reviewed(vault, resolved.slug, today())
+        try:
+            registry.mark_reviewed(vault, resolved.slug, today())
+        except registry.RegistryError as error:
+            report_malformed_registry(vault, error)
         action = "reviewed"
     _report(vault, target, action, as_json=as_json, resolved=resolved)
