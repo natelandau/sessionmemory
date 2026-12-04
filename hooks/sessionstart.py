@@ -321,6 +321,8 @@ def _relpath(name: str) -> str:
 def _settings_lines(settings: dict[str, Any]) -> list[str]:
     """Phrase the one settings question that fits its state, with what each answer writes."""
     state = settings.get("state")
+    # In a git worktree the settings copy is the main checkout's, which Claude Code reads.
+    holder = "the main checkout" if settings.get("in_main_checkout") is True else "this checkout"
     mtimes: dict[str, object] = {}
     for side in ("checkout", "vault"):
         copy = settings.get(side)
@@ -329,22 +331,22 @@ def _settings_lines(settings: dict[str, Any]) -> list[str]:
         return [
             (
                 f'- "Copy {SETTINGS_PATH} into the vault?" Yes copies it into the vault, and '
-                "this checkout keeps its copy. (local sync --keep-settings checkout)"
+                f"{holder} keeps its copy. (local sync --keep-settings checkout)"
             )
         ]
     if state == "vault only":
         return [
             (
-                f'- "The vault has a {SETTINGS_PATH} for this project, but this checkout has '
-                'none. Copy it into this checkout?" (local sync --keep-settings vault)'
+                f'- "The vault has a {SETTINGS_PATH} for this project, but {holder} has '
+                f'none. Copy it into {holder}?" (local sync --keep-settings vault)'
             )
         ]
     lines = [
         (
-            f'- "{SETTINGS_PATH} differs between this checkout and the vault. Which copy wins?" '
-            f"Offer this checkout's (modified {mtimes['checkout']}), copied over the vault's "
+            f'- "{SETTINGS_PATH} differs between {holder} and the vault. Which copy wins?" '
+            f"Offer {holder}'s (modified {mtimes['checkout']}), copied over the vault's "
             "(local sync --keep-settings checkout); the vault's "
-            f"(modified {mtimes['vault']}), copied over this checkout's "
+            f"(modified {mtimes['vault']}), copied over {holder}'s "
             "(local sync --keep-settings vault); or neither, leaving both alone."
         )
     ]

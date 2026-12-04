@@ -81,6 +81,7 @@ def _checkout(cwd: Path | None) -> localmd.Checkout:
             cwd=_common.target_dir(cwd),
             worktree=resolved.worktree_root,
             registered_root=registered_root,
+            main_root=resolved.repo_root,
         )
     except localmd.LocalMdError as err:
         fail(err.message, details=err.details)
@@ -179,21 +180,22 @@ def _ask_settings(pending: localmd.SettingsPending) -> Side | None:
     """
     if pending.state is localmd.CopyState.CHECKOUT_ONLY:
         question = f"Copy {pending.relpath} into the vault?"
-        yes = "Yes, copy it into the vault (this checkout keeps its copy)"
+        yes = f"Yes, copy it into the vault ({pending.holder} keeps its copy)"
         return "checkout" if _common.confirm(question=question, yes=yes) else None
     if pending.state is localmd.CopyState.VAULT_ONLY:
         question = (
-            f"The vault has a {pending.relpath} for this project, but this checkout has none. "
-            "Copy it into this checkout?"
+            f"The vault has a {pending.relpath} for this project, but {pending.holder} has "
+            f"none. Copy it into {pending.holder}?"
         )
-        return "vault" if _common.confirm(question=question, yes="Yes, copy it here") else None
+        yes = f"Yes, copy it into {pending.holder}"
+        return "vault" if _common.confirm(question=question, yes=yes) else None
     if pending.summary:
         pp.info(
             f"What each copy of {pending.relpath} has that the other lacks:",
             details=list(pending.summary),
         )
     return _which(
-        f"{pending.relpath} differs between this checkout and the vault. Which copy wins?",
+        f"{pending.relpath} differs between {pending.holder} and the vault. Which copy wins?",
         [
             (f"local (modified {pending.checkout_mtime})", "checkout"),
             (f"vault (modified {pending.vault_mtime})", "vault"),
@@ -456,6 +458,7 @@ class _Done:
     adopted: list[localmd.AdoptResult] = field(default_factory=list)
     kept: Path | None = None
     kept_side: Side | None = None
+    kept_in_main_checkout: bool = False
     failed: bool = False
     notices: list[str] = field(default_factory=list)
 
@@ -477,6 +480,7 @@ class _Done:
             self.failed = self.failed or kept is None
             if kept is not None:
                 self.kept, self.kept_side = kept, plan.keep
+                self.kept_in_main_checkout = localmd.settings_checkout(co) is not co
         copied = [result for result in self.adopted if not result.already_linked]
         if any(result.entry.kind == "rule" for result in copied):
             self._notice(_RULE_NOTICE)
@@ -552,16 +556,16 @@ def _report_pending(waiting: list[localmd.Entry], pending: localmd.SettingsPendi
         )
     elif pending.state is localmd.CopyState.VAULT_ONLY:
         pp.warning(
-            f"the vault has a {pending.relpath} that this checkout lacks",
-            details=[f"Copy it into this checkout with: {keep.format(side='vault')}"],
+            f"the vault has a {pending.relpath} that {pending.holder} lacks",
+            details=[f"Copy it into {pending.holder} with: {keep.format(side='vault')}"],
         )
     else:
         pp.warning(
-            f"{pending.relpath} differs between this checkout and the vault",
+            f"{pending.relpath} differs between {pending.holder} and the vault",
             details=[
                 *pending.summary,
-                f"Copy this checkout's over the vault's with: {keep.format(side='checkout')}",
-                f"Copy the vault's over this checkout's with: {keep.format(side='vault')}",
+                f"Copy {pending.holder}'s over the vault's with: {keep.format(side='checkout')}",
+                f"Copy the vault's over {pending.holder}'s with: {keep.format(side='vault')}",
             ],
         )
 
@@ -574,6 +578,7 @@ def _settings_payload(pending: localmd.SettingsPending | None) -> dict[str, obje
         "checkout": {"path": str(pending.checkout), "mtime": pending.checkout_mtime},
         "vault": {"path": str(pending.vault), "mtime": pending.vault_mtime},
         "summary": list(pending.summary),
+        "in_main_checkout": pending.in_main_checkout,
     }
 
 
@@ -651,10 +656,11 @@ class _Report:
         for result in self.done.adopted:
             pp.success(_adopted(result))
         if self.done.kept is not None:
+            holder = localmd.settings_holder(in_main_checkout=self.done.kept_in_main_checkout)
             source, dest = (
-                ("this checkout's", "the vault's")
+                (f"{holder}'s", "the vault's")
                 if self.done.kept_side == "checkout"
-                else ("the vault's", "this checkout's")
+                else ("the vault's", f"{holder}'s")
             )
             pp.success(f"copied {source} settings.local.json over {dest}")
         for notice in self.done.notices:

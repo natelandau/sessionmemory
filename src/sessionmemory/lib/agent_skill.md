@@ -195,7 +195,8 @@ repository: `CLAUDE.local.md`, private skills under `.claude/skills/`, private r
 `.claude/rules/`, other paths adopted by name, and `.claude/settings.local.json`. Each
 checkout holds an absolute symlink to the vault copy, ignored through git's
 `info/exclude`. The settings file is copied, not linked, and the person picks which copy
-wins.
+wins. In a git worktree the checkout's settings copy is the main checkout's, the one
+Claude Code reads there.
 
 - `sessionmemory local status --json --cwd <dir>` reports each entry's state. It changes
   nothing.

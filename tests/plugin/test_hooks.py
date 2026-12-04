@@ -1592,24 +1592,27 @@ def test_local_block_asks_about_pending_work(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("state", "question", "flag"),
+    ("state", "in_main_checkout", "question", "flag"),
     [
         (
             "checkout only",
+            False,
             '"Copy .claude/settings.local.json into the vault?"',
             "--keep-settings checkout",
         ),
-        ("vault only", "Copy it into this checkout?", "--keep-settings vault"),
+        ("vault only", False, "Copy it into this checkout?", "--keep-settings vault"),
+        ("vault only", True, "Copy it into the main checkout?", "--keep-settings vault"),
     ],
 )
 def test_local_block_asks_one_sided_settings(
-    tmp_path: Path, state: str, question: str, flag: str
+    tmp_path: Path, state: str, *, in_main_checkout: bool, question: str, flag: str
 ) -> None:
-    """Verify settings on one side only become a yes-or-no question naming its flag."""
-    payload = {
-        "entries": [],
-        "pending": {"adopt": [], "settings": {"state": state, "summary": []}},
-    }
+    """Verify settings on one side only become a yes-or-no question naming its flag.
+
+    In a git worktree the question names the main checkout, whose copy Claude Code reads.
+    """
+    settings = {"state": state, "summary": [], "in_main_checkout": in_main_checkout}
+    payload = {"entries": [], "pending": {"adopt": [], "settings": settings}}
 
     blocks, _ = _local_block(payload, tmp_path)
 

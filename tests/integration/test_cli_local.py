@@ -1484,6 +1484,23 @@ def test_sync_adopts_a_path_and_a_second_worktree_links_it(workspace):
     assert (other / ".claude" / "t.toml").read_text() == "a = 1\n"
 
 
+def test_sync_in_a_second_worktree_reads_the_main_checkouts_settings(workspace):
+    """Verify a worktree is never asked to copy settings its main checkout already holds."""
+    # Given a main checkout whose settings match the vault's, and a second worktree
+    vault, repo = workspace
+    _settings(repo, vault, checkout='{"a": 1}', theirs='{"a": 1}')
+    other = repo.parent / "demo-wt"
+    _git("worktree", "add", "-q", str(other), cwd=repo)
+
+    # When sync runs in the worktree
+    result = runner.invoke(app, ["local", "sync", "--cwd", str(other)])
+
+    # Then it reports no settings difference and writes no copy into the worktree
+    assert result.exit_code == 0, result.output
+    assert "settings.local.json" not in result.output
+    assert not (other / ".claude" / "settings.local.json").exists()
+
+
 def test_sync_adopt_path_from_subdirectory(workspace, monkeypatch):
     """Verify a relative path given from a subdirectory resolves against that directory."""
     vault, repo = workspace
