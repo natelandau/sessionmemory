@@ -40,6 +40,8 @@ DEFAULT_LOG_LEVEL = "info"
 # `off` is a level name rather than a separate toggle so one key answers both
 # "how much" and "whether", and a misspelling falls back to info instead of silence.
 LOG_LEVELS = frozenset({"debug", "info", "warning", "error", "off"})
+# Settings about the one vault every project shares, which a project's file cannot change.
+GLOBAL_ONLY_KEYS = frozenset({("vault", "sync")})
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +51,8 @@ class SessionMemoryConfig:
     # Where the vault lives when the environment does not say. Empty means
     # "only the environment", which is the normal case.
     vault_root: str = ""
+    # Pull with rebase and push the vault around every hook commit. In GLOBAL_ONLY_KEYS.
+    vault_sync: bool = False
     inject_enabled: bool = True
     sweep_enabled: bool = True
     sweep_model: str = DEFAULT_SWEEP_MODEL
@@ -81,7 +85,11 @@ class SessionMemoryConfig:
         merged: dict[str, dict[str, object]] = {}
         _overlay(merged, _read_toml(home / ".claude" / CONFIG_NAME))
         if project_dir:
-            _overlay(merged, _read_toml(Path(project_dir) / ".claude" / CONFIG_NAME))
+            _overlay(
+                merged,
+                _read_toml(Path(project_dir) / ".claude" / CONFIG_NAME),
+                skip=GLOBAL_ONLY_KEYS,
+            )
 
         vault = merged.get("vault", {})
         inject = merged.get("inject", {})
@@ -90,6 +98,7 @@ class SessionMemoryConfig:
         log = merged.get("log", {})
         return cls(
             vault_root=_as_str(vault.get("root"), default=""),
+            vault_sync=_as_bool(vault.get("sync"), default=False),
             inject_enabled=_as_bool(inject.get("enabled"), default=True),
             sweep_enabled=_as_bool(sweep.get("enabled"), default=True),
             sweep_model=_as_str(sweep.get("model"), default=DEFAULT_SWEEP_MODEL),
@@ -118,8 +127,13 @@ def _read_toml(path: Path) -> dict[str, object]:
         return {}
 
 
-def _overlay(merged: dict[str, dict[str, object]], layer: dict[str, object]) -> None:
-    """Merge one config layer's five tables into `merged` per key.
+def _overlay(
+    merged: dict[str, dict[str, object]],
+    layer: dict[str, object],
+    *,
+    skip: frozenset[tuple[str, str]] = frozenset(),
+) -> None:
+    """Merge one config layer's five tables into `merged` per key, leaving out `skip`.
 
     The tables are `[vault]`, `[inject]`, `[sweep]`, `[local]`, and `[log]`.
     """
@@ -127,7 +141,7 @@ def _overlay(merged: dict[str, dict[str, object]], layer: dict[str, object]) -> 
         table = layer.get(section)
         if isinstance(table, dict):
             merged.setdefault(section, {}).update(
-                {k: v for k, v in table.items() if isinstance(k, str)}
+                {k: v for k, v in table.items() if isinstance(k, str) and (section, k) not in skip}
             )
 
 

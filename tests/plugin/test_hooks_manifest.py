@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -150,14 +151,12 @@ def test_agent_name_matches_filename(agent_path: Path) -> None:
 
 def _commit_git_calls(tmp_path: Path) -> int:
     """Count the git calls a commit makes on its longest path: a change plus a force-add."""
-    import subprocess
-
     from sessionhooks import commit as commit_module  # ty: ignore[unresolved-import]
 
     from tests._env import clean_environ
 
     root = tmp_path / "vault"
-    root.mkdir()
+    root.mkdir(parents=True)
     for args in (
         ["init", "-q", "."],
         ["config", "user.email", "t@example.org"],
@@ -171,7 +170,7 @@ def _commit_git_calls(tmp_path: Path) -> int:
     (project / "backlog.md").write_text("- x\n", encoding="utf-8")
 
     calls = 0
-    real_git = commit_module._git
+    real_git = commit_module.run_git
 
     def counting_git(*args, **kwargs) -> subprocess.CompletedProcess[str] | None:
         nonlocal calls
@@ -179,9 +178,48 @@ def _commit_git_calls(tmp_path: Path) -> int:
         return real_git(*args, **kwargs)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(commit_module, "_git", counting_git)
+        patch.setattr(commit_module, "run_git", counting_git)
         assert commit_module.commit_vault(root, env=clean_environ()).sha
     return calls
+
+
+def _sync_worst_case_seconds(tmp_path: Path) -> int:
+    """Sum the timeouts of every git call a sync makes on its longest path.
+
+    That path pulls and pushes a diverged vault, and clears its temporary worktree both
+    before and after the rebase the slow way: `worktree remove` fails, so the folder is
+    deleted and the bookkeeping pruned. The sync's precondition checks run git through
+    the commit module, so calls through both modules count.
+    """
+    from sessionhooks import commit as commit_module  # ty: ignore[unresolved-import]
+    from sessionhooks import sync as sync_module  # ty: ignore[unresolved-import]
+
+    from tests._env import clean_environ
+    from tests.plugin._git_factory import commit_file, push_file, remote_with_clones
+
+    _, (a, b) = remote_with_clones(tmp_path, "a", "b")
+    push_file(b, "b.md", "b")
+    commit_file(a, "a.md", "a")
+    env = {**clean_environ(), "XDG_STATE_HOME": str(tmp_path / "state")}
+    sync_module._rebase_worktree_path(a, env=env).mkdir(parents=True)
+
+    spent = 0
+    real_git = sync_module.run_git
+
+    def timing_git(root: Path, *args: str, **kwargs) -> object:
+        nonlocal spent
+        spent += kwargs["timeout"]
+        if args[:2] == ("worktree", "remove"):
+            return subprocess.CompletedProcess(["git", *args], 1, "", "fatal: busy\n")
+        return real_git(root, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sync_module, "run_git", timing_git)
+        patch.setattr(commit_module, "run_git", timing_git)
+        outcome = sync_module.sync_vault(a, env=env)
+    assert outcome.pulled
+    assert outcome.pushed
+    return spent
 
 
 def test_sessionstart_timeout_covers_the_local_link_budget(tmp_path: Path) -> None:
@@ -190,7 +228,8 @@ def test_sessionstart_timeout_covers_the_local_link_budget(tmp_path: Path) -> No
 
     manifest = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     hook = manifest["hooks"]["SessionStart"][0]["hooks"][0]
-    commit_calls = _commit_git_calls(tmp_path)
+    commit_calls = _commit_git_calls(tmp_path / "commit")
+    sync_seconds = _sync_worst_case_seconds(tmp_path / "sync")
     worst_case = (
         store._GIT_TIMEOUT  # Store.for_cwd
         + store._GIT_TIMEOUT  # head_commit
@@ -199,6 +238,7 @@ def test_sessionstart_timeout_covers_the_local_link_budget(tmp_path: Path) -> No
         + 2 * vaultcli.RESOLVE_TIMEOUT  # resolve and register
         + vaultcli.TIMEOUT  # inject
         + vaultcli.LINK_TIMEOUT
+        + sync_seconds
     )
     assert commit_calls == 9
     assert hook["timeout"] > worst_case

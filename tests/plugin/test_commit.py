@@ -148,7 +148,7 @@ def test_git_swallows_a_subprocess_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(commit_module.subprocess, "run", _raise)
 
     # When running a git command through the low-level helper
-    result = commit_module._git(root, "status", env=clean_environ(), timeout=5)
+    result = commit_module.run_git(root, "status", env=clean_environ(), timeout=5)
 
     # Then the failure reads as None rather than raising
     assert result is None
@@ -167,14 +167,14 @@ def test_commit_vault_reports_a_failed_add(tmp_path, monkeypatch):
     # Given a dirty repo whose `git add` is rigged to fail
     root = _repo(tmp_path)
     (root / "page.md").write_text("x", encoding="utf-8")
-    real_git = commit_module._git
+    real_git = commit_module.run_git
 
     def _fake_git(root_, *args, env, timeout=10, **kwargs) -> subprocess.CompletedProcess | None:
         if args and args[0] == "add":
             return subprocess.CompletedProcess(args, returncode=1, stdout="", stderr="boom")
         return real_git(root_, *args, env=env, timeout=timeout, **kwargs)
 
-    monkeypatch.setattr(commit_module, "_git", _fake_git)
+    monkeypatch.setattr(commit_module, "run_git", _fake_git)
 
     # When committing the vault
     result = commit_vault(root, env=clean_environ())
@@ -192,14 +192,14 @@ def test_commit_vault_reports_a_failed_commit(tmp_path, monkeypatch):
     # Given a dirty repo whose `git commit` is rigged to fail
     root = _repo(tmp_path)
     (root / "page.md").write_text("x", encoding="utf-8")
-    real_git = commit_module._git
+    real_git = commit_module.run_git
 
     def _fake_git(root_, *args, env, timeout=10, **kwargs) -> subprocess.CompletedProcess | None:
         if args and args[0] == "commit":
             return subprocess.CompletedProcess(args, returncode=1, stdout="", stderr="boom")
         return real_git(root_, *args, env=env, timeout=timeout, **kwargs)
 
-    monkeypatch.setattr(commit_module, "_git", _fake_git)
+    monkeypatch.setattr(commit_module, "run_git", _fake_git)
 
     # When committing the vault
     result = commit_vault(root, env=clean_environ())
@@ -217,14 +217,14 @@ def test_commit_vault_reports_git_unavailable_when_status_fails(tmp_path, monkey
     # Given a dirty repo whose `git status` is rigged to fail
     root = _repo(tmp_path)
     (root / "page.md").write_text("x", encoding="utf-8")
-    real_git = commit_module._git
+    real_git = commit_module.run_git
 
     def _fake_git(root_, *args, env, timeout=10, **kwargs) -> subprocess.CompletedProcess | None:
         if args and args[0] == "status":
             return subprocess.CompletedProcess(args, returncode=1, stdout="", stderr="boom")
         return real_git(root_, *args, env=env, timeout=timeout, **kwargs)
 
-    monkeypatch.setattr(commit_module, "_git", _fake_git)
+    monkeypatch.setattr(commit_module, "run_git", _fake_git)
 
     # When committing the vault
     result = commit_vault(root, env=clean_environ())
@@ -238,14 +238,14 @@ def test_commit_vault_reports_the_sha_as_unavailable_when_rev_parse_fails(tmp_pa
     # Given a dirty repo whose final `rev-parse --short` is rigged to fail
     root = _repo(tmp_path)
     (root / "page.md").write_text("x", encoding="utf-8")
-    real_git = commit_module._git
+    real_git = commit_module.run_git
 
     def _fake_git(root_, *args, env, timeout=10, **kwargs) -> subprocess.CompletedProcess | None:
         if args[:2] == ("rev-parse", "--short"):
             return subprocess.CompletedProcess(args, returncode=1, stdout="", stderr="boom")
         return real_git(root_, *args, env=env, timeout=timeout, **kwargs)
 
-    monkeypatch.setattr(commit_module, "_git", _fake_git)
+    monkeypatch.setattr(commit_module, "run_git", _fake_git)
 
     # When committing the vault
     result = commit_vault(root, env=clean_environ())
@@ -263,7 +263,7 @@ def test_commit_vault_names_a_lost_index_lock_race(tmp_path, monkeypatch):
     """Verify a commit that lost git's own lock is reported as that, not as a generic failure."""
     root = _repo(tmp_path)
     (root / "page.md").write_text("x", encoding="utf-8")
-    real_git = commit_module._git
+    real_git = commit_module.run_git
 
     def _locked(root_, *args, env, timeout, **kwargs) -> subprocess.CompletedProcess:
         if args[0] == "commit":
@@ -275,7 +275,7 @@ def test_commit_vault_names_a_lost_index_lock_race(tmp_path, monkeypatch):
             )
         return real_git(root_, *args, env=env, timeout=timeout, **kwargs)
 
-    monkeypatch.setattr(commit_module, "_git", _locked)
+    monkeypatch.setattr(commit_module, "run_git", _locked)
     assert commit_vault(root, env=clean_environ()) == CommitOutcome(reason="index lock")
 
 
@@ -743,14 +743,14 @@ def test_commit_reports_a_failed_force_add(tmp_path, monkeypatch):
     project.mkdir(parents=True)
     (project / "CLAUDE.local.md").write_text("private", encoding="utf-8")
     (root / "page.md").write_text("x", encoding="utf-8")
-    real_git = commit_module._git
+    real_git = commit_module.run_git
 
     def _fake_git(root_, *args, env, timeout=10, **kwargs) -> subprocess.CompletedProcess | None:
         if args[:2] == ("add", "-f"):
             return subprocess.CompletedProcess(args, returncode=1, stdout="", stderr="boom")
         return real_git(root_, *args, env=env, timeout=timeout, **kwargs)
 
-    monkeypatch.setattr(commit_module, "_git", _fake_git)
+    monkeypatch.setattr(commit_module, "run_git", _fake_git)
 
     assert commit_vault(root, env=clean_environ()) == CommitOutcome(reason="add failed")
     log = subprocess.run(

@@ -9,12 +9,14 @@
 # extra-paths = ["."]
 # ///
 
-"""SessionStart hook: commit the vault, inject memory, link local entries, consume a handoff.
+"""SessionStart hook: commit and sync the vault, inject memory, link local entries, consume a handoff.
 
 Commits whatever the last session's sweep and any hand edits left behind, so the
 vault's history is never more than one session behind its files, in every case
 `SessionEnd` does; skipped only while any project's sweep is running, since the
-commit stages the whole vault and the worker commits when it finishes. Then asks the vault
+commit stages the whole vault and the worker commits when it finishes. With `[vault] sync`
+on, then brings the vault in step with its remote (`sync.sync_vault`) and, when that
+stopped on something a person must fix, adds its notice to the context. Then asks the vault
 CLI to render this project's memory block and returns it as non-blocking `additionalContext`. It
 also records two things the end-of-session sweep cannot recover later: the
 transcript path, so the sweep finds it after a `/clear`, and the commit this
@@ -54,9 +56,10 @@ learn nothing. Fail-open: any error exits 0 rather than wedging session start.
 
 The hook's timeout budgets its worst case: `Store.for_cwd` 5s, `head_commit` 5s, two
 `VaultCLI.discover` handshakes 10s, the vault commit 45s (nine git calls at 5s),
-`VaultCLI.resolve` 5s, `VaultCLI.register` 5s, `VaultCLI.inject` 25s, `VaultCLI.sync_local`
-5s, 105s in all; the timeout is 110 to stay ahead of that sum. Raising any of those numbers
-means raising it.
+the vault sync 130s (sixteen local git calls at 5s, a rebase at 20s, a fetch and a push
+at 15s each), `VaultCLI.resolve` 5s, `VaultCLI.register` 5s, `VaultCLI.inject` 25s,
+`VaultCLI.sync_local` 5s, 235s in all; the timeout is 240 to stay ahead of that sum.
+Raising any of those numbers means raising it.
 
 Every decision the hook makes is one line in the shared hooks log, and a crash is
 logged before the fail-open exit.
@@ -80,8 +83,9 @@ from sessionhooks import log, shape  # noqa: E402
 from sessionhooks.headless import is_headless  # noqa: E402
 from sessionhooks.hookmain import begin  # noqa: E402
 from sessionhooks.io import read_payload  # noqa: E402
+from sessionhooks.locks import any_in_progress  # noqa: E402
 from sessionhooks.store import head_commit  # noqa: E402
-from sessionhooks.sweep import any_in_progress  # noqa: E402
+from sessionhooks.sync import sync_vault  # noqa: E402
 from sessionhooks.vaultcli import VaultCLI  # noqa: E402
 
 if TYPE_CHECKING:
@@ -389,6 +393,33 @@ def _local_md_block(target: object, *, clauses: list[str], log: logging.Logger) 
     return [f"{LOCAL_LINKED_NOTE}\n\n{content}"]
 
 
+def _commit_and_sync(
+    vault: VaultCLI | None, cfg: SessionMemoryConfig, *, clauses: list[str]
+) -> str:
+    """Commit the vault, then sync it when sync is on; the notice a person must see, or "".
+
+    Commits whatever the last session's sweep and any hand edits left behind, so the
+    vault's history is never more than one session behind its files, in every case
+    SessionEnd does. Skipped while any project's sweep runs: the commit stages the whole
+    vault, and the worker commits when it finishes. The sync runs after the commit, so
+    what this machine wrote goes up, and before inject, so the titles this session sees
+    include what another machine wrote.
+    """
+    if vault is None:
+        clauses.extend(["no vault", "commit skipped: no vault"])
+        return ""
+    clauses.append("cli on PATH" if vault.on_path else "cli shim")
+    if any_in_progress(os.environ):
+        clauses.append("commit skipped: sweep in progress")
+    else:
+        clauses.append(vault.commit(env=os.environ).describe())
+    if not cfg.vault_sync:
+        return ""
+    synced = sync_vault(vault.root, env=os.environ)
+    clauses.append(synced.describe())
+    return synced.notice
+
+
 def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot see it
     payload: dict[str, Any],
     cfg: SessionMemoryConfig,
@@ -400,19 +431,8 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
     """Inject the handoff (if any) and memory for the current project."""
     clauses: list[str] = [f"source {payload.get('source') or 'unknown'}"]
 
-    # Commit whatever the last session's sweep and any hand edits left behind, so
-    # the vault's history is never more than one session behind its files, in
-    # every case SessionEnd does. Skipped while any project's sweep runs: the
-    # commit stages the whole vault, and the worker commits when it finishes.
     vault = VaultCLI.discover(env=os.environ, configured=cfg.vault_root)
-    if vault is None:
-        clauses.extend(["no vault", "commit skipped: no vault"])
-    else:
-        clauses.append("cli on PATH" if vault.on_path else "cli shim")
-        if any_in_progress(os.environ):
-            clauses.append("commit skipped: sweep in progress")
-        else:
-            clauses.append(vault.commit(env=os.environ).describe())
+    sync_notice = _commit_and_sync(vault, cfg, clauses=clauses)
 
     # Consume the handoff on any start except `resume` (which may be the same session
     # that wrote it). A denylist, not an allowlist of known sources, keeps this working
@@ -420,7 +440,9 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
     # an unknown or missing source.
     source = payload.get("source")
     consume_handoff = source != "resume"
-    if not (consume_handoff or cfg.inject_enabled or cfg.sweep_enabled or cfg.local_link):
+    if not (
+        consume_handoff or cfg.inject_enabled or cfg.sweep_enabled or cfg.local_link or sync_notice
+    ):
         log.info("started (%s)", ", ".join([*clauses, "nothing to do"]))
         return  # resume with everything off: nothing left to do
 
@@ -432,6 +454,10 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
     if handoff_text:
         blocks.append(handoff_text)
         clauses.append("handoff consumed")
+
+    # Shown whatever inject says: it is about the vault, not this project's memory.
+    if sync_notice:
+        blocks.append(sync_notice)
 
     # Tied to the sweep toggle, not the inject one: a user who turns injection off
     # still gets a sweep, and it is the sweep that reads this state.

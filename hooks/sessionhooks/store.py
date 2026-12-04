@@ -126,7 +126,7 @@ def state_root(env: Mapping[str, str]) -> Path:
     return _xdg_root(env, "XDG_STATE_HOME", ".local/state")
 
 
-def _state_dir(key: str, *, env: Mapping[str, str]) -> Path:
+def state_dir_for(key: str, *, env: Mapping[str, str]) -> Path:
     """Return the ephemeral state dir for a project key (hashed, not created)."""
     digest = hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]  # noqa: S324
     return state_root(env) / digest
@@ -147,7 +147,7 @@ class Store:
         """Resolve the store for `cwd`: project root -> key -> XDG state dir."""
         root = project_root(cwd=cwd, env=env)
         key = encode_project_key(root)
-        return cls(key=key, state_dir=_state_dir(key, env=env), name=root.name)
+        return cls(key=key, state_dir=state_dir_for(key, env=env), name=root.name)
 
     @property
     def handoff_path(self) -> Path:
