@@ -344,8 +344,9 @@ field nobody has searched since its pages changed.
 
 ### `local`
 
-A file in a project's `local/` folder has a problem, or a checkout's link to it does. The
-check runs for each project, and for each entry that the vault holds (see
+A file in a project's `local/` folder has a problem, or a checkout's link to it does. A
+local file, or either copy of `settings.local.json`, can also name the home folder of
+another machine. The check runs for each project, and for each entry that the vault holds (see
 [Local files](concepts.md#local-files)).
 
 A `CLAUDE.local.md` directly in the project's vault folder, outside `local/`, is at its
@@ -570,6 +571,24 @@ regular file.
 
 The check covers the project's root on this machine only. `sessionmemory local status` covers each
 worktree.
+
+A file in a linked entry, or either copy of `settings.local.json`, can name the home
+folder of another machine:
+
+```
+1 suggestion
+invoice-api
+  local  local/CLAUDE.local.md
+         CLAUDE.local.md names /Users/sam on line 3, which is not this machine's home folder; write it under ~ or relative to the entry
+For an AI agent's help, paste the output of: sessionmemory --prompt
+```
+
+A linked entry is one file that every machine reads, so the path works only on the
+machine that wrote it. Change the path to start with `~`, or make it relative to the
+entry. For `settings.local.json`, edit or remove the rule that holds the path. A file
+that cannot be read is reported too, since the check cannot clear it. The check
+reports only home folders in the same parent folder as your own, such as `/Users` on
+macOS. It does not report `/Users/Shared` or `/home/linuxbrew`.
 
 ## Why every finding is a suggestion
 

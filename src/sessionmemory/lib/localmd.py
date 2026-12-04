@@ -42,7 +42,7 @@ import shutil
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from sessionmemory.lib import (
     atomic,
@@ -51,6 +51,7 @@ from sessionmemory.lib import (
     localdeclined,
     localmanifest,
     localtree,
+    machinepaths,
     paths,
     registry,
     settingsdiff,
@@ -59,6 +60,11 @@ from sessionmemory.lib import (
 if TYPE_CHECKING:
     import subprocess
     from collections.abc import Iterable, Mapping
+
+
+class _PathConverter(Protocol):
+    def __call__(self, text: str, *, home: Path, checkout: Path) -> str: ...
+
 
 Kind = Literal["local-md", "skill", "rule", "path", "settings"]
 Mode = Literal["link", "copy"]
@@ -1973,14 +1979,37 @@ def settings_entry(co: Checkout) -> Entry:
     return entry(co=settings_checkout(co), name=SETTINGS_NAME)
 
 
-def _same_settings(item: Entry) -> bool:
+def _translated_settings(co: Checkout, source: Path, convert: _PathConverter) -> bytes:
+    """Read a settings copy with this machine's paths swapped by `convert`.
+
+    The vault's copy holds placeholders for the home folder and the folder holding the
+    file, so one copy works on machines whose paths differ. Bytes that are not UTF-8 pass
+    unchanged.
+    """
+    data = source.read_bytes()
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    checkout = settings_checkout(co).root
+    return convert(text, home=Path.home(), checkout=checkout).encode("utf-8")
+
+
+def _settings_pair(co: Checkout, item: Entry) -> tuple[bytes, bytes]:
+    """Return the checkout's settings, and the vault's with this machine's paths filled in."""
+    return item.link.read_bytes(), _translated_settings(co, item.target, machinepaths.to_checkout)
+
+
+def _same_settings(co: Checkout, item: Entry) -> bool:
     """Compare two settings copies as parsed JSON, or as bytes when either is not JSON.
 
-    Parsed equality means a reformat or a reordered key never asks the person to choose.
+    Parsed equality means a reformat or a reordered key never asks the person to choose,
+    and copies that differ only in this machine's home or checkout path compare equal.
     """
-    ours, theirs = settingsdiff.load(item.link), settingsdiff.load(item.target)
+    ours_data, theirs_data = _settings_pair(co, item)
+    ours, theirs = settingsdiff.parse(ours_data), settingsdiff.parse(theirs_data)
     if settingsdiff.INVALID in (ours, theirs):
-        return item.link.read_bytes() == item.target.read_bytes()
+        return ours_data == theirs_data
     return settingsdiff.same(ours, theirs)
 
 
@@ -2028,7 +2057,7 @@ def copy_state(co: Checkout, item: Entry, *, tracked: bool) -> CopyState | None:
     sides = (item.link.is_file(), item.target.is_file())
     if sides in one_sided:
         return one_sided[sides]
-    return CopyState.SAME if _same_settings(item) else CopyState.DIFFERS
+    return CopyState.SAME if _same_settings(co, item) else CopyState.DIFFERS
 
 
 @dataclass(frozen=True)
@@ -2083,8 +2112,8 @@ def _mtime(path: Path) -> str | None:
     return modified(path) if path.is_file() else None
 
 
-def _settings_summary(item: Entry) -> tuple[str, ...]:
-    ours, theirs = settingsdiff.load(item.link), settingsdiff.load(item.target)
+def _settings_summary(co: Checkout, item: Entry) -> tuple[str, ...]:
+    ours, theirs = (settingsdiff.parse(data) for data in _settings_pair(co, item))
     if ours is settingsdiff.INVALID and theirs is settingsdiff.INVALID:
         return ("neither copy is valid JSON",)
     if ours is settingsdiff.INVALID:
@@ -2112,7 +2141,7 @@ def settings_pending(co: Checkout, *, tracked: bool) -> SettingsPending | None:
     current = copy_state(co, item, tracked=tracked)
     if current not in _PENDING_STATES:
         return None
-    summary = _settings_summary(item) if current is CopyState.DIFFERS else ()
+    summary = _settings_summary(co, item) if current is CopyState.DIFFERS else ()
     return SettingsPending(
         state=current,
         relpath=item.relpath,
@@ -2137,6 +2166,9 @@ def keep_settings(
     co: Checkout, side: Literal["checkout", "vault"], *, tracked: bool
 ) -> KeptSettings:
     """Write the chosen settings copy over the other one, as the person decided.
+
+    The vault's copy holds placeholders where a checkout's holds this machine's home
+    folder and checkout path, so a copy kept on one machine works on another.
 
     Args:
         co (Checkout): The checkout whose settings to sync.
@@ -2174,7 +2206,8 @@ def keep_settings(
         raise LocalMdError(msg, [f"Nothing is at {source}."])
     if current is CopyState.SAME:
         return KeptSettings(path=dest, written=False)
-    data = source.read_bytes()
+    to_dest = machinepaths.to_vault if side == "checkout" else machinepaths.to_checkout
+    data = _translated_settings(co, source, to_dest)
     # The replacement takes the umask default, and the file can hold `env` secrets, so a
     # new copy takes the source's mode rather than a world-readable one.
     mode = (dest if dest.is_file() else source).stat().st_mode & 0o777

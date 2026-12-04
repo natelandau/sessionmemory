@@ -179,7 +179,7 @@ finding is a suggestion, and the command always exits 0.
 | `spec`        | A spec's `status` or `superseded_by` is not usable      | Set a valid status, or name the real replacement spec.                     |
 | `commits`     | A log lists commits no branch holds                     | Run `reconcile --dry-run`, show the person, then `reconcile`.              |
 | `index`       | An index is behind its files or cannot be opened        | Run `sessionmemory reindex --all`.                                         |
-| `local`       | A private file or its link has a problem                | Follow the remedy in the message. Ask before moving or overwriting a file. |
+| `local`       | A private file or its link has a problem, or a file names another machine's home | Follow the remedy in the message. Ask before moving or overwriting a file. |
 | `doctor`      | A check itself failed                                   | Report the message. The other checks still ran.                            |
 
 When a finding's message names a remedy, follow the message over the table.
@@ -209,6 +209,12 @@ Claude Code reads there.
 - `sessionmemory local sync --keep-settings checkout|vault --cwd <dir>` writes one
   settings copy over the other. Show the person the difference that `local sync` reports
   and let them choose.
+
+The vault's settings copy holds `{sessionmemory:home}` and `{sessionmemory:checkout}` in
+place of the home folder and checkout path; `local sync` fills them in on each machine.
+Every other entry is one file shared by every machine, so in a file under `local/` write
+paths under `~` or relative to the entry, never an absolute home path. A `local` finding
+that names another machine's home folder is fixed by editing that path.
 
 ## The index
 

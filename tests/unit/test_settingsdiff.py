@@ -64,12 +64,9 @@ def test_summarize_equal_settings_is_empty():
     ("text", "expected"),
     [('{"a": 1}', {"a": 1}), ("null", None), ("{not json", settingsdiff.INVALID)],
 )
-def test_load(tmp_path, text, expected):
-    """Verify load parses JSON, null included, and marks invalid JSON with INVALID."""
-    path = tmp_path / "settings.local.json"
-    path.write_text(text, encoding="utf-8")
-
-    assert settingsdiff.load(path) == expected
+def test_parse(text, expected):
+    """Verify parse reads JSON, null included, and marks invalid JSON with INVALID."""
+    assert settingsdiff.parse(text.encode()) == expected
 
 
 def test_summarize_never_shows_env_values():

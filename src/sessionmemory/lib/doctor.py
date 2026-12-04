@@ -26,6 +26,7 @@ from sessionmemory.lib import (
     localmanifest,
     localmd,
     localtree,
+    machinepaths,
     paths,
     registry,
     roots,
@@ -721,6 +722,143 @@ def local_instructions(vault: Path, _embedder: Embedder) -> list[Finding]:
     return findings
 
 
+# Larger files are data, not text a person wrote paths into.
+_SCANNED_FILE_LIMIT = 1_000_000
+LINKED_HOME_REMEDY = "write it under ~ or relative to the entry"
+SETTINGS_HOME_REMEDY = "edit or remove the rule that holds it"
+
+
+def _raise_walk_error(err: OSError) -> None:
+    raise err
+
+
+def _entry_files(root: Path) -> list[Path]:
+    """List the regular files of an entry's vault copy, outside folders adopt keeps out.
+
+    Raises:
+        OSError: When a folder of the entry cannot be listed.
+    """
+    if root.is_symlink():
+        return []
+    if root.is_file():
+        return [root]
+    found: list[Path] = []
+    for parent, dirs, files in root.walk(on_error=_raise_walk_error):
+        dirs[:] = sorted(name for name in dirs if name not in localmd.KEPT_OUT_FOLDERS)
+        found.extend(path for name in sorted(files) if not (path := parent / name).is_symlink())
+    return found
+
+
+def _foreign_home(path: Path) -> machinepaths.ForeignHome | None:
+    """Find another machine's home folder in a text file, skipping large and binary files.
+
+    Raises:
+        OSError: When the file cannot be read.
+    """
+    with path.open("rb") as handle:
+        data = handle.read(_SCANNED_FILE_LIMIT + 1)
+    if len(data) > _SCANNED_FILE_LIMIT:
+        return None
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return machinepaths.first_foreign_home(text, home=Path.home())
+
+
+def foreign_home_message(label: str, found: machinepaths.ForeignHome, remedy: str) -> str:
+    """Word the finding for a file naming another machine's home, so tests can match it.
+
+    Args:
+        label (str): The entry's name, as a person reads it.
+        found (machinepaths.ForeignHome): The home folder found and its line.
+        remedy (str): What the person does about it.
+
+    Returns:
+        str: The finding's message.
+    """
+    return (
+        f"{label} names {found.path} on line {found.line}, which is not this machine's "
+        f"home folder; {remedy}"
+    )
+
+
+def _file_foreign_home(label: str, path: Path, remedy: str) -> Finding | None:
+    """Report one file that names another machine's home, or that cannot be read."""
+    try:
+        found = _foreign_home(path)
+    except OSError as err:
+        return Finding("local", str(path), f"{label} cannot be read: {err}")
+    if found is None:
+        return None
+    return Finding("local", str(path), foreign_home_message(label, found, remedy))
+
+
+def _project_foreign_homes(
+    vault: Path, slug: str, root: Path | None, projects: Mapping[str, registry.Project]
+) -> list[Finding]:
+    """Report one project's vault copies, and its checkout's settings, naming another home."""
+    checked = root is not None and root.is_dir()
+    co = (
+        localmd.checkout_at(vault=vault, slug=slug, root=root, projects=projects)
+        if checked and root is not None
+        else localmd.vault_stand_in(vault=vault, slug=slug)
+    )
+    try:
+        files = [
+            (item, path) for item in localmd.vault_entries(co) for path in _entry_files(item.target)
+        ]
+    except OSError as err:
+        return [Finding("local", str(co.local), f"cannot be read: {err}")]
+    scanned = [(item.name, path, LINKED_HOME_REMEDY) for item, path in files]
+    # The vault's copy holds placeholders, so a literal home in it was written by an
+    # earlier version and would reach this checkout unchanged.
+    vault_settings = localmd.entry(co=co, name=localmd.SETTINGS_NAME).target
+    if vault_settings.is_file() and not vault_settings.is_symlink():
+        scanned.append((localmd.SETTINGS_NAME, vault_settings, SETTINGS_HOME_REMEDY))
+    unchecked: list[Finding] = []
+    if checked:
+        try:
+            settings = localmd.settings_entry(co).link
+        except (localmd.LocalMdError, OSError) as err:
+            message = f"{localmd.SETTINGS_NAME} cannot be checked: {err}"
+            unchecked.append(Finding("local", str(co.root), message))
+        else:
+            if settings.is_file() and not settings.is_symlink():
+                scanned.append((localmd.SETTINGS_NAME, settings, SETTINGS_HOME_REMEDY))
+    findings = [
+        finding
+        for label, path, remedy in scanned
+        if (finding := _file_foreign_home(label, path, remedy)) is not None
+    ]
+    return [*findings, *unchecked]
+
+
+def foreign_home_paths(vault: Path, _embedder: Embedder) -> list[Finding]:
+    """Report local entries that name a home folder other than this machine's.
+
+    A linked entry is one file every machine reads, so an absolute path under one
+    machine's home folder breaks on the others, and only a person can rewrite it. Covers
+    every file of each linked entry's vault copy, the vault's `settings.local.json`, and,
+    where the checkout exists on this machine, its `settings.local.json`, for a path
+    `local sync` cannot translate.
+    """
+    try:
+        projects = registry.load(vault)
+    except registry.RegistryError:
+        # dead_projects reports an unreadable registry.
+        projects = {}
+    findings = []
+    for slug in paths.iter_project_slugs(vault):
+        project = projects.get(slug)
+        root = Path(project.root) if project and project.root else None
+        findings.extend(
+            replace(finding, project=slug)
+            for finding in _project_foreign_homes(vault, slug, root, projects)
+        )
+    return findings
+
+
 def _log_shas(logs: Path) -> dict[Path, list[str]]:
     """Map each log that lists commits to its shas."""
     found: dict[Path, list[str]] = {}
@@ -836,6 +974,7 @@ CHECKS: tuple[Callable[[Path, Embedder], list[Finding]], ...] = (
     dangling_references,
     spec_statuses,
     local_instructions,
+    foreign_home_paths,
     orphaned_commits,
     stale_indexes,
 )
