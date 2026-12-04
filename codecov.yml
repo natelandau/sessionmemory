@@ -1,0 +1,14 @@
+---
+# https://docs.codecov.com/docs/codecov-yaml
+# The suite's own gate is `fail_under` in pyproject.toml. Hook code that runs only as a
+# subprocess (the hook entry points) is exercised by tests but invisible to coverage,
+# so a change to it reads as uncovered here.
+coverage:
+    status:
+        project:
+            default:
+                target: auto
+                threshold: 1%
+        patch:
+            default:
+                target: 80%
