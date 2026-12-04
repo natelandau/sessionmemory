@@ -5,7 +5,7 @@ default_stages: [pre-commit, manual]
 fail_fast: true
 repos:
   - repo: "https://github.com/commitizen-tools/commitizen"
-    rev: v4.19.3
+    rev: v4.20.1
     hooks:
       - id: commitizen
 
@@ -56,7 +56,7 @@ repos:
         types: [python]
 
   - repo: "https://github.com/adhtruong/mirrors-typos"
-    rev: v1.52.2
+    rev: v1.53.0
     hooks:
       # Files are checked by the typos duty below; this hook covers the commit message only.
       - id: typos
@@ -69,13 +69,13 @@ repos:
       - id: gitleaks
 
   - repo: "https://github.com/python-jsonschema/check-jsonschema"
-    rev: "0.39.0"
+    rev: "0.40.0"
     hooks:
       - id: check-github-workflows
         args: ["--verbose"]
 
   - repo: "https://github.com/tsvikas/sync-with-uv"
-    rev: v0.6.0
+    rev: v0.7.0
     hooks:
       - id: sync-with-uv
 
