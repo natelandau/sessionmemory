@@ -375,7 +375,8 @@ local: ~/repos/my-vault/projects/invoice-api/local
 ```
 
 Each line gives the state and the entry name. The last line is the project's `local/`
-folder in the vault. A worktree whose settings differ from the vault copy reports this:
+folder in the vault. In a git worktree, the settings line compares the main checkout's
+copy with the vault copy. Here the two differ:
 
 ```
 linked         CLAUDE.local.md
@@ -543,16 +544,16 @@ sessionmemory local sync --keep-settings checkout --cwd .
 ! the vault's hooks commit the vault copy to the vault's git history
 ```
 
-In a second worktree, the same command links the entries and reports the settings copy
-that the checkout lacks:
+In a second worktree, the same command links the entries:
 
 ```
 ~/repos/invoice-api-pdf/CLAUDE.local.md
 ~/repos/invoice-api-pdf/.claude/skills/deploy-check
 ~/repos/invoice-api-pdf/.claude/rules/style.md
-! the vault has a .claude/settings.local.json that this checkout lacks
-  └─ Copy it into this checkout with: sessionmemory local sync --keep-settings vault --cwd .
 ```
+
+In a git worktree, the settings copy is the main checkout's
+([Local files](concepts.md#local-files) explains why).
 
 `--keep-settings vault` writes the vault copy into `.claude/settings.local.json`, creates
 `.claude/` when it is missing, and adds the file to `info/exclude`. Claude Code read its
@@ -561,7 +562,7 @@ Claude Code can write its old copy back:
 
 ```
 ! Claude Code read its settings before this ran; start a new session before approving anything so it does not write the old copy back
-~/repos/invoice-api-pdf/.claude/settings.local.json
+~/repos/invoice-api/.claude/settings.local.json
 ```
 
 `--keep-settings` refuses a settings file that git tracks, one behind a symlinked
@@ -590,14 +591,15 @@ work:
     "settings": {
       "state": "vault only",
       "checkout": {
-        "path": "~/repos/invoice-api-pdf/.claude/settings.local.json",
+        "path": "~/repos/invoice-api/.claude/settings.local.json",
         "mtime": null
       },
       "vault": {
         "path": "~/repos/my-vault/projects/invoice-api/local/claude/settings.local.json",
         "mtime": "2026-10-26T17:09:23Z"
       },
-      "summary": []
+      "summary": [],
+      "in_main_checkout": true
     }
   },
   "manifest_problems": [],
@@ -607,7 +609,8 @@ work:
 
 `pending.adopt` names each entry that the command can adopt and that you did not
 decline: an untracked entry that is `unadopted`, or `diverged` with identical contents. `pending.settings` is `null` unless
-the settings state is `differs`, `checkout only`, or `vault only`. `reason` and `remedy`
+the settings state is `differs`, `checkout only`, or `vault only`. Its `in_main_checkout`
+is `true` in a git worktree, where the checkout copy is the main checkout's. `reason` and `remedy`
 are set for a `conflict`, and `details` holds the same labeled path lines that the warning prints, and is empty when the cause names no path. A `settings` object follows when
 `--keep-settings` ran, with `kept` and the `path` that holds the kept copy. When both
 copies were already the same, nothing is written and `path` names the existing copy.

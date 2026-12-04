@@ -1752,6 +1752,88 @@ def test_settings_entry_paths(co):
     assert localmd.entry(co, "skills/a").mode == "link"
 
 
+def test_settings_in_a_linked_worktree_are_the_main_checkouts(vault, repo, tmp_path):
+    """Verify a linked worktree's settings copy is the main checkout's, which Claude Code reads.
+
+    A worktree with no copy of its own is then never asked to take the vault's.
+    """
+    # Given a main checkout whose settings match the vault's, and a linked worktree
+    main_co = localmd.checkout(vault, "demo", repo)
+    _settings(main_co, checkout='{"a": 1}', vault='{"a": 1}')
+    linked = tmp_path / "linked"
+    _git("worktree", "add", "-q", str(linked), "-b", "other", cwd=repo)
+
+    # When the worktree's checkout is built
+    linked_co = localmd.checkout(vault, "demo", linked)
+
+    # Then its settings entry is the main checkout's file, and nothing is pending
+    assert (
+        localmd.settings_entry(linked_co).link == repo.resolve() / ".claude" / "settings.local.json"
+    )
+    assert localmd.settings_pending(linked_co, tracked=False) is None
+    assert localmd.entry(linked_co, NAME).link == linked.resolve() / NAME
+
+
+def test_settings_in_a_worktree_of_a_bare_git_folder_stay_in_the_worktree(vault, repo, tmp_path):
+    """Verify a worktree of a bare `.git` keeps its own settings, since no main checkout exists.
+
+    The folder above the bare `.git` is no work tree, so git cannot ignore a copy there.
+    """
+    # Given a bare repository cloned into `<project>/.git` and a worktree added from it
+    project = tmp_path / "project"
+    project.mkdir()
+    _git("clone", "-q", "--bare", str(repo), str(project / ".git"), cwd=tmp_path)
+    linked = project / "wt"
+    _git("worktree", "add", "-q", str(linked), cwd=project)
+    _settings(localmd.checkout(vault, "demo", linked), vault='{"a": 1}')
+    linked_co = localmd.checkout(vault, "demo", linked)
+
+    # When the vault's copy is kept from the worktree
+    localmd.keep_settings(linked_co, "vault", tracked=False)
+
+    # Then the worktree holds the copy, and nothing is written above the bare `.git`
+    assert (linked / ".claude" / "settings.local.json").read_text(encoding="utf-8") == '{"a": 1}'
+    assert not (project / ".claude").exists()
+
+
+def test_keep_vault_settings_from_a_worktree_writes_the_main_checkout(vault, repo, tmp_path):
+    """Verify keeping the vault's copy from a worktree writes the main checkout's file."""
+    # Given a vault copy, a main checkout with none, and a linked worktree
+    _settings(localmd.checkout(vault, "demo", repo), vault='{"a": 1}')
+    linked = tmp_path / "linked"
+    _git("worktree", "add", "-q", str(linked), "-b", "other", cwd=repo)
+    linked_co = localmd.checkout(vault, "demo", linked)
+
+    # When the worktree's pending settings are read and the vault's copy is kept
+    pending = localmd.settings_pending(linked_co, tracked=False)
+    localmd.keep_settings(linked_co, "vault", tracked=False)
+
+    # Then the question is about the main checkout, which now holds the copy
+    assert pending is not None
+    assert pending.in_main_checkout
+    main_copy = repo / ".claude" / "settings.local.json"
+    assert main_copy.read_text(encoding="utf-8") == '{"a": 1}'
+    assert not (linked / ".claude" / "settings.local.json").exists()
+
+
+def test_settings_tracked_on_the_main_checkouts_branch_count_as_tracked(vault, repo, tmp_path):
+    """Verify git is asked about the settings file in the checkout that holds it."""
+    # Given a worktree made first, then the settings file committed on the main branch
+    linked = tmp_path / "linked"
+    _git("worktree", "add", "-q", str(linked), "-b", "other", cwd=repo)
+    (repo / ".claude").mkdir()
+    (repo / ".claude" / "settings.local.json").write_text("{}")
+    _git("add", "-f", ".claude/settings.local.json", cwd=repo)
+    _git("commit", "-q", "-m", "track settings", cwd=repo)
+    linked_co = localmd.checkout(vault, "demo", linked)
+
+    # When the worktree asks which entries git tracks
+    tracked = localmd.tracked_all(linked_co)
+
+    # Then the settings file counts as tracked
+    assert "settings.local.json" in tracked
+
+
 @pytest.mark.parametrize(
     ("ours", "theirs", "expected"),
     [

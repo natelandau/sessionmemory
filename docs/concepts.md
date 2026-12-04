@@ -226,6 +226,11 @@ can each be the newer one. Nothing copies one over the other until you choose: a
 start the agent shows you what each copy has that the other lacks and asks which one to
 keep. The whole copy you choose replaces the other. The two are never merged.
 
+In a git worktree, Claude Code reads `.claude/settings.local.json` from the main
+checkout, not from the worktree. The `local` commands do the same: they compare the
+main checkout's copy with the vault copy, and `--keep-settings vault` writes into the
+main checkout. A worktree never gets a copy of its own.
+
 Three limits come from how Claude Code loads these files:
 
 - A relative `@` import, such as `@./notes.md`, resolves from the vault folder, where the

@@ -4,7 +4,7 @@ The repository root is the main checkout's working tree, derived from
 `--git-common-dir`, never from `--show-toplevel` alone. In a worktree the two differ:
 `--show-toplevel` returns the worktree directory while `--git-common-dir` returns the
 main checkout's `.git`. Resolving on the former would make every worktree an
-unregistered project. `_main_worktree` documents the layouts where the shared git
+unregistered project. `main_worktree` documents the layouts where the shared git
 directory is not a `.git` beside the checkout.
 
 An empty answer from git is not a fact about the directory. Git declining to inspect a
@@ -122,7 +122,7 @@ def _git(cwd: Path, *args: str) -> _GitAnswer:
     return _GitAnswer(stdout=completed.stdout.strip() or None, answered=True)
 
 
-def _main_worktree(common_dir: Path, worktree_root: Path | None, configured: str | None) -> Path:
+def main_worktree(common_dir: Path, worktree_root: Path | None, configured: str | None) -> Path:
     """Return the main checkout's working tree directory.
 
     The parent of `--git-common-dir` is the main checkout only where the shared git
@@ -204,7 +204,7 @@ def git_context(cwd: Path) -> GitContext:
     configured = next((value for key, value in reversed(entries) if key == "core.worktree"), None)
     urls = [value for key, value in entries if key != "core.worktree"]
     remotes = tuple(dict.fromkeys(registry.normalize_remote(url) for url in urls if url))
-    repo_root = _main_worktree(Path(common_dir), worktree_root, configured)
+    repo_root = main_worktree(Path(common_dir), worktree_root, configured)
 
     return GitContext(
         repo_root=repo_root,

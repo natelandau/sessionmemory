@@ -39,7 +39,8 @@ import os
 import re
 import shlex
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -191,6 +192,77 @@ class Checkout:
     slug: str
     local: Path
     child_roots: tuple[Path, ...] = ()
+    # The main checkout's root when the caller already asked git, so git is not asked again.
+    main_root: Path | None = None
+
+    @cached_property
+    def settings_root(self) -> Path:
+        """The folder whose `.claude/settings.local.json` Claude Code reads for this checkout.
+
+        In a git repository Claude Code reads the file at the main checkout's root, so a
+        linked worktree shares its main checkout's copy. It keeps the file at the work tree
+        instead when the main checkout is the home folder or is not owned by this user.
+        The work tree also keeps it when the folder above a bare repository's `.git`
+        stands in for the main checkout, since no work tree is there to hold the file.
+        """
+        if not self.in_git:
+            return self.root
+        main = self.main_root or _main_checkout(self.root)
+        if (
+            main is None
+            or main == self.root
+            or main == Path.home().resolve()
+            or not _owned(main)
+            or not _is_work_tree(main)
+        ):
+            return self.root
+        return main
+
+
+def _main_checkout(root: Path) -> Path | None:
+    """Return the main checkout's root for the work tree at `root`, or None when git cannot say."""
+    common = _git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    common_dir = common.stdout.strip()
+    if common.returncode != 0 or not common_dir:
+        return None
+    # Git reads the last value of a key set more than once, as `gitinfo.git_context` does.
+    listed = _git(root, "config", "--local", "--get-all", "core.worktree").stdout.splitlines()
+    return gitinfo.main_worktree(
+        common_dir=Path(common_dir),
+        worktree_root=root,
+        configured=listed[-1] if listed else None,
+    )
+
+
+def _is_work_tree(folder: Path) -> bool:
+    """Report whether git sees `folder` as inside a work tree, which a bare `.git` is not."""
+    done = _git(folder, "rev-parse", "--is-inside-work-tree")
+    return done.returncode == 0 and done.stdout.strip() == "true"
+
+
+def settings_checkout(co: Checkout) -> Checkout:
+    """Return the checkout that holds `co`'s settings file: the main checkout, from a worktree.
+
+    Every settings query (tracked, ignored, blocked, the copy itself) runs against it, so
+    git answers for the folder the file is in.
+
+    Args:
+        co (Checkout): The checkout the person works in.
+
+    Returns:
+        Checkout: `co` itself, or the same project rooted at the main checkout.
+    """
+    root = co.settings_root
+    if root == co.root:
+        return co
+    return replace(co, root=root, main_root=root, child_roots=())
+
+
+def _owned(main: Path) -> bool:
+    """Report whether this user owns the main checkout and its `.git` and `.claude` entries."""
+    uid = os.getuid()
+    candidates = (main, main / ".git", main / _CHECKOUT_CLAUDE)
+    return all(path.lstat().st_uid == uid for path in candidates if path.exists())
 
 
 @dataclass(frozen=True)
@@ -222,6 +294,7 @@ def checkout(
     worktree: Path | None = None,
     registered_root: Path | None = None,
     projects: Mapping[str, registry.Project] | None = None,
+    main_root: Path | None = None,
 ) -> Checkout:
     """Locate the root holding `cwd` and the vault's `local/` folder for `slug`.
 
@@ -237,6 +310,8 @@ def checkout(
             matched the project by path.
         projects (Mapping[str, registry.Project] | None): The loaded registry, or None to
             read it, for finding the child projects inside the root.
+        main_root (Path | None): The main checkout's root when the caller already asked
+            git, ignored under the same rule as `worktree`.
 
     Returns:
         Checkout: The root and the project it belongs to.
@@ -245,15 +320,22 @@ def checkout(
         LocalMdError: When `cwd` is not inside a git work tree and no registered root
             was given, or when git refuses to say whether it is.
     """
-    if worktree is not None and not any(key.startswith("GIT_") for key in os.environ):
+    trusted = not any(key.startswith("GIT_") for key in os.environ)
+    main = main_root if trusted else None
+    if worktree is not None and trusted:
         return _build_checkout(
-            vault=vault, slug=slug, root=worktree, in_git=True, projects=projects
+            vault=vault, slug=slug, root=worktree, in_git=True, projects=projects, main_root=main
         )
     done = _git(cwd, "rev-parse", "--show-toplevel")
     toplevel = done.stdout.strip()
     if done.returncode == 0 and toplevel:
         return _build_checkout(
-            vault=vault, slug=slug, root=Path(toplevel), in_git=True, projects=projects
+            vault=vault,
+            slug=slug,
+            root=Path(toplevel),
+            in_git=True,
+            projects=projects,
+            main_root=main,
         )
     if registered_root is None:
         msg = f"{cwd} is not inside a git work tree"
@@ -320,6 +402,7 @@ def _build_checkout(
     *,
     in_git: bool,
     projects: Mapping[str, registry.Project] | None,
+    main_root: Path | None = None,
 ) -> Checkout:
     top = root.resolve()
     try:
@@ -336,6 +419,7 @@ def _build_checkout(
         slug=slug,
         local=paths.local_dir(vault, slug),
         child_roots=children,
+        main_root=main_root.resolve() if main_root is not None else None,
     )
 
 
@@ -891,7 +975,7 @@ def blocked(co: Checkout, item: Entry) -> bool:
     if item.kind == "local-md":
         return False
     if item.kind == "settings":
-        claude = co.root / _CHECKOUT_CLAUDE
+        claude = settings_checkout(co).root / _CHECKOUT_CLAUDE
         return claude.is_symlink() or (claude.exists() and not claude.is_dir())
     if item.kind == "path":
         return _blocked_ancestor(co, item) is not None
@@ -916,6 +1000,10 @@ def tracked_names(co: Checkout, items: list[Entry]) -> set[str]:
     """
     if not co.in_git:
         return set()
+    held = [item for item in items if item.kind == "settings"]
+    if held and (home := settings_checkout(co)) is not co:
+        rest = [item for item in items if item.kind != "settings"]
+        return tracked_names(co=co, items=rest) | tracked_names(co=home, items=held)
     by_path = {item.relpath: item.name for item in items if not blocked(co, item)}
     if not by_path:
         return set()
@@ -972,6 +1060,12 @@ def ignored_names(co: Checkout, items: list[Entry]) -> set[str] | None:
     """
     if not co.in_git:
         return None
+    held = [item for item in items if item.kind == "settings"]
+    if held and (home := settings_checkout(co)) is not co:
+        rest = [item for item in items if item.kind != "settings"]
+        return (ignored_names(co=co, items=rest) or set()) | (
+            ignored_names(co=home, items=held) or set()
+        )
     by_path = {item.relpath: item.name for item in items}
     if not by_path:
         return set()
@@ -1874,9 +1968,9 @@ def settings_entry(co: Checkout) -> Entry:
         co (Checkout): The checkout the entry belongs to.
 
     Returns:
-        Entry: The settings entry with its checkout and vault paths.
+        Entry: The settings entry, its checkout path in `settings_checkout(co)`.
     """
-    return entry(co, SETTINGS_NAME)
+    return entry(co=settings_checkout(co), name=SETTINGS_NAME)
 
 
 def _same_settings(item: Entry) -> bool:
@@ -1912,6 +2006,7 @@ def copy_state(co: Checkout, item: Entry, *, tracked: bool) -> CopyState | None:
     Returns:
         CopyState | None: The state, or None when neither side has a copy.
     """
+    co = settings_checkout(co)
     if not (
         item.link.is_symlink()
         or item.link.exists()
@@ -1947,6 +2042,25 @@ class SettingsPending:
     checkout_mtime: str | None
     vault_mtime: str | None
     summary: tuple[str, ...]
+    # True in a git worktree, whose settings copy is the main checkout's.
+    in_main_checkout: bool = False
+
+    @property
+    def holder(self) -> str:
+        """The checkout whose copy this is, as a person reads it."""
+        return settings_holder(in_main_checkout=self.in_main_checkout)
+
+
+def settings_holder(*, in_main_checkout: bool) -> str:
+    """Name the checkout that holds the settings copy, for a message a person reads.
+
+    Args:
+        in_main_checkout (bool): Whether the copy is the main checkout's, from a worktree.
+
+    Returns:
+        str: "the main checkout" or "this checkout".
+    """
+    return "the main checkout" if in_main_checkout else "this checkout"
 
 
 def modified(path: Path) -> str | None:
@@ -2007,6 +2121,7 @@ def settings_pending(co: Checkout, *, tracked: bool) -> SettingsPending | None:
         checkout_mtime=_mtime(item.link),
         vault_mtime=_mtime(item.target),
         summary=summary,
+        in_main_checkout=settings_checkout(co) is not co,
     )
 
 
@@ -2036,6 +2151,7 @@ def keep_settings(
         LocalMdError: When the entry is tracked, behind a blocked `.claude/`, a symlink,
             or the chosen side has no copy.
     """
+    co = settings_checkout(co)
     item = settings_entry(co)
     current = copy_state(co, item, tracked=tracked)
     if current is CopyState.TRACKED:
