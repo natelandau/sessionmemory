@@ -330,6 +330,12 @@ installed at local scope, and every other local-scope change fails or is lost. C
 Code itself writes the file during sessions, so either copy can be the newer one. The
 command never copies it in either direction until you choose which copy to keep.
 
+The vault copy holds `{sessionmemory:home}` and `{sessionmemory:checkout}` in place of
+your home folder and the checkout's path, and `--keep-settings vault` puts this machine's
+paths back. A rule that one machine writes therefore matches on a machine with a
+different home folder. Upgrade sessionmemory on every machine that shares the vault
+before you keep a settings copy on any of them.
+
 Each sub-command resolves the project from `--cwd`, and refuses an unregistered directory.
 An entry that git tracks belongs to the project. The sub-commands never offer it, adopt it,
 copy it, or link over it.
@@ -418,7 +424,8 @@ copy:
 | `blocked`       | `.claude/` is a symlink or not a folder, so nothing is read through it |
 
 Two settings copies are the same when they hold the same JSON, so a change of indent or
-key order is not a difference. A copy that is not valid JSON is compared byte for byte.
+key order is not a difference. Copies that differ only in this machine's home folder or
+checkout path are also the same. A copy that is not valid JSON is compared byte for byte.
 
 A note in parentheses follows a linked entry's name only when something needs attention.
 `tracked` means that git tracks the entry. `not ignored` means that git does not ignore a

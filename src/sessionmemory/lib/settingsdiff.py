@@ -10,30 +10,23 @@ carries no meaning.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 _SHOWN_ITEMS = 5
 # Marks a file that is not valid JSON, since `null` is valid JSON and parses to None.
 INVALID = object()
 
 
-def load(path: Path) -> object:
-    """Parse a settings file, marking anything that is not valid JSON with `INVALID`.
+def parse(data: bytes) -> object:
+    """Parse a settings file's bytes, marking anything that is not valid JSON with `INVALID`.
 
     Args:
-        path (Path): The file to read.
+        data (bytes): The file's content.
 
     Returns:
-        object: The parsed JSON, or `INVALID` when the file is not valid JSON.
-
-    Raises:
-        OSError: When the file cannot be read.
+        object: The parsed JSON, or `INVALID` when the content is not valid JSON.
     """
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(data.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError):
         return INVALID
 

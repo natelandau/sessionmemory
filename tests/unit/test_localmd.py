@@ -2604,3 +2604,83 @@ def test_checkout_at_refused_by_git_keeps_git_checks(vault, plain, mocker):
     co = localmd.checkout_at(vault, "demo", plain)
 
     assert (co.root, co.in_git) == (plain.resolve(), True)
+
+
+def _machine(monkeypatch, home: Path) -> Path:
+    """Make `home` this machine's home folder, as `Path.home()` reads it."""
+    home.mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    return home
+
+
+def test_settings_kept_on_one_home_work_on_another(co, tmp_path, monkeypatch):
+    """Verify a copy kept on one machine names the second machine's paths there."""
+    home_a = _machine(monkeypatch, tmp_path / "a")
+    item = _settings(co, checkout=f'{{"allow": ["Read(/{home_a}/x)", "Bash({co.root}/run.sh)"]}}')
+    localmd.keep_settings(co, "checkout", tracked=False)
+
+    assert item.target.read_text(encoding="utf-8") == (
+        '{"allow": ["Read(/{sessionmemory:home}/x)", "Bash({sessionmemory:checkout}/run.sh)"]}'
+    )
+
+    home_b = _machine(monkeypatch, tmp_path / "b")
+    item.link.unlink()
+    localmd.keep_settings(co, "vault", tracked=False)
+
+    assert item.link.read_text(encoding="utf-8") == (
+        f'{{"allow": ["Read(/{home_b}/x)", "Bash({co.root}/run.sh)"]}}'
+    )
+
+
+@pytest.mark.parametrize("vault_rule", ["Read(/{sessionmemory:home}/x)", "Read(/{home}/x)"])
+def test_settings_naming_this_machines_paths_are_same(co, tmp_path, monkeypatch, vault_rule):
+    """Verify a vault copy with placeholders, or written before them, matches this machine's."""
+    home = _machine(monkeypatch, tmp_path / "b")
+    vault_text = '["' + vault_rule.replace("{home}", str(home)) + '"]'
+    item = _settings(co, checkout=f'["Read(/{home}/x)"]', vault=vault_text)
+
+    assert localmd.copy_state(co, item, tracked=False) is localmd.CopyState.SAME
+    assert localmd.settings_pending(co, tracked=False) is None
+
+
+def test_settings_summary_shows_this_machines_paths(co, tmp_path, monkeypatch):
+    """Verify the difference summary names real paths, never the vault's placeholders."""
+    _machine(monkeypatch, tmp_path / "b")
+    _settings(
+        co,
+        checkout='{"permissions": {"allow": []}}',
+        vault='{"permissions": {"allow": ["Read(/{sessionmemory:home}/x)"]}}',
+    )
+
+    pending = localmd.settings_pending(co, tracked=False)
+
+    assert pending is not None
+    assert "{sessionmemory:home}" not in " ".join(pending.summary)
+
+
+def test_settings_not_utf8_copy_unchanged(co):
+    """Verify a settings file that is not UTF-8 is copied byte for byte."""
+    item = _settings(co, vault="{}")
+    item.link.parent.mkdir(parents=True, exist_ok=True)
+    item.link.write_bytes(b"\xff\xfe{}")
+
+    localmd.keep_settings(co, "checkout", tracked=False)
+
+    assert item.target.read_bytes() == b"\xff\xfe{}"
+
+
+def test_settings_summary_from_a_worktree_fills_in_the_main_checkout(vault, repo, tmp_path):
+    """Verify a worktree compares a rule naming the main checkout against the vault's placeholder."""
+    main_co = localmd.checkout(vault, "demo", repo)
+    _settings(
+        main_co,
+        checkout=f'{{"allow": ["Bash({main_co.root}/run.sh)"], "model": "a"}}',
+        vault='{"allow": ["Bash({sessionmemory:checkout}/run.sh)"], "model": "b"}',
+    )
+    linked = tmp_path / "linked"
+    _git("worktree", "add", "-q", str(linked), "-b", "other", cwd=repo)
+
+    pending = localmd.settings_pending(localmd.checkout(vault, "demo", linked), tracked=False)
+
+    assert pending is not None
+    assert [line for line in pending.summary if "allow" in line] == []

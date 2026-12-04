@@ -231,6 +231,19 @@ checkout, not from the worktree. The `local` commands do the same: they compare 
 main checkout's copy with the vault copy, and `--keep-settings vault` writes into the
 main checkout. A worktree never gets a copy of its own.
 
+The vault copy of `settings.local.json` holds two placeholders, `{sessionmemory:home}`
+and `{sessionmemory:checkout}`, in place of your home folder and the checkout's path.
+When `local sync` writes the vault copy into a checkout, it puts that machine's paths
+back. So a permission rule such as `Read(//Users/alex/.claude/plugins/**)` keeps working
+on a machine where your home folder has a different name. Two copies that differ only in
+those paths are the same copy. Upgrade sessionmemory on every machine that shares the
+vault before you keep a settings copy on any of them. An earlier version copies the
+placeholders into the checkout as text, and a rule that contains one matches nothing.
+
+Every other entry is one file that each checkout reads through a link, so sessionmemory
+cannot change the paths in it. In those files, write paths under `~` or relative to the
+entry. `doctor` reports a path that names the home folder of another machine.
+
 Three limits come from how Claude Code loads these files:
 
 - A relative `@` import, such as `@./notes.md`, resolves from the vault folder, where the
