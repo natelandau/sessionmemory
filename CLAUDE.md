@@ -229,6 +229,10 @@ worker or in a process detached through `daemon.detach`.
 real model costs seconds and may download 520MB. `SESSIONMEMORY_MODEL_CACHE` overrides
 the model cache location.
 
+No test reads the developer's real vault. `tests/_vault_guard.py` fails any open,
+listing, or database connection inside it, so build what a test needs in `tmp_path`.
+Test data uses invented project names, paths, and accounts, never real ones.
+
 ## Documentation
 
 `README.md` and `docs/` are for a stranger on GitHub. The README leads with what a person
