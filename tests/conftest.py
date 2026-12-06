@@ -10,6 +10,10 @@ from nclutils import ask
 from sessionmemory.commands import _common
 from sessionmemory.lib import config
 from sessionmemory.lib.bootstrap import initialize
+from tests._vault_guard import install_vault_guard
+
+# Runs at import, before any fixture repoints the environment at a throwaway vault
+install_vault_guard()
 
 
 @pytest.fixture(autouse=True)
