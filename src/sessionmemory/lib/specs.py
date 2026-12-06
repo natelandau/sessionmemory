@@ -24,9 +24,13 @@ PURPOSE_HEADINGS = frozenset(
 )
 DECISION_HEADINGS = frozenset({"decision", "decisions", "key decisions", "approved decisions"})
 
-# Bump whenever `embedding_input` changes what it derives from a spec. Freshness is by file
-# hash, so without this an unchanged spec would keep a vector built under the old rule.
-INPUT_VERSION = 2
+# Bump whenever `embedding_input` or `chunk_inputs` changes what it derives from a spec.
+# Freshness is by file hash, so without this an unchanged spec would keep vectors built under
+# the old rule. A bump rebuilds every specs index.
+INPUT_VERSION = 3
+# The stamp of a specs index. Spec chunks are cut by the field chunk rule, so a change to
+# either version rebuilds every specs index.
+INDEX_VERSION = INPUT_VERSION * 100 + field.CHUNK_RULE_VERSION
 
 _NUMBERING = re.compile(r"^\d+[.)]\s*")
 _PART_LABEL = re.compile(r"^part \w+:\s*")
@@ -154,14 +158,28 @@ def parse_spec(text: str, *, stem: str) -> ParsedSpec:
         ParsedSpec: The title, the preamble without metadata lines, the sections, and
             the frontmatter mapping (empty when the block is absent or unparsable).
     """
-    text = text.removeprefix(frontmatter.BOM).replace("\r\n", "\n")
+    return _parse_normalized(text=_normalize(text), stem=stem)
+
+
+def _normalize(text: str) -> str:
+    """Drop a leading BOM and convert CRLF endings, as every spec reader here expects."""
+    return text.removeprefix(frontmatter.BOM).replace("\r\n", "\n")
+
+
+def _drop_leading_block(normalized: str) -> str:
+    """Drop a leading `---` block through its closing line, whether or not it parses."""
+    return _LEADING_BLOCK.sub("", normalized, count=1)
+
+
+def _parse_normalized(text: str, *, stem: str) -> ParsedSpec:
+    """Parse a spec already passed through `_normalize`. See `parse_spec`."""
     try:
         meta, body = frontmatter.parse(text)
     except frontmatter.MissingFrontmatterError:
         meta, body = {}, text
     except frontmatter.FrontmatterError:
         # A block that does not parse is still YAML, never prose to embed or show.
-        meta, body = {}, _LEADING_BLOCK.sub("", text, count=1)
+        meta, body = {}, _drop_leading_block(text)
 
     h1: str | None = None
     preamble: list[str] = []
@@ -235,7 +253,10 @@ def embedding_input(text: str, *, stem: str) -> str:
     Returns:
         str: The parts joined by blank lines, capped at `field.PAGE_LIMIT` bytes.
     """
-    spec = parse_spec(text, stem=stem)
+    return _embedding_input(parse_spec(text, stem=stem))
+
+
+def _embedding_input(spec: ParsedSpec) -> str:
     summary = spec.meta.get("summary")
     parts = [
         spec.title,
@@ -246,6 +267,75 @@ def embedding_input(text: str, *, stem: str) -> str:
         *(s.body for s in spec.sections if heading_matches(s.heading, DECISION_HEADINGS)),
     ]
     return cap_at_line("\n\n".join(part for part in parts if part))
+
+
+def chunk_inputs(text: str, *, stem: str) -> list[str]:
+    """Build the embedding inputs that cover a spec's whole body.
+
+    Every chunk leads with the spec's title and the summary search shows, so a passage
+    deep in a long spec still embeds under the spec it belongs to.
+
+    Args:
+        text (str): The full contents of the spec file.
+        stem (str): The filename without its extension, used when no title is found.
+
+    Returns:
+        list[str]: The inputs in body order, or an empty list when the body is blank.
+    """
+    normalized = _normalize(text)
+    return _chunk_inputs(
+        spec=_parse_normalized(text=normalized, stem=stem),
+        body=_drop_leading_block(normalized),
+    )
+
+
+def _chunk_inputs(spec: ParsedSpec, *, body: str) -> list[str]:
+    header = field.chunk_header([spec.title, _hit_summary(spec)])
+    return field.chunk_body(body=body, header=header)
+
+
+@dataclass(frozen=True)
+class IndexInputs:
+    """Everything a spec's index rows embed, built from one parse."""
+
+    page_input: str
+    chunk_inputs: list[str]
+
+
+def index_inputs(text: str, *, stem: str) -> IndexInputs:
+    """Build a spec's page input and chunk inputs together, parsing the spec once.
+
+    Call it when indexing a spec, which needs both; it equals calling `embedding_input`
+    and `chunk_inputs` separately.
+
+    Args:
+        text (str): The full contents of the spec file.
+        stem (str): The filename without its extension, used when no title is found.
+
+    Returns:
+        IndexInputs: The `embedding_input` and `chunk_inputs` results.
+    """
+    normalized = _normalize(text)
+    spec = _parse_normalized(text=normalized, stem=stem)
+    return IndexInputs(
+        page_input=_embedding_input(spec),
+        chunk_inputs=_chunk_inputs(spec=spec, body=_drop_leading_block(normalized)),
+    )
+
+
+def body_after_frontmatter(text: str) -> str:
+    """Return the part of a spec that `chunk_inputs` covers: everything after frontmatter.
+
+    Call it to learn whether a spec has chunks without building them: `chunk_inputs`
+    returns none exactly when this is blank.
+
+    Args:
+        text (str): The full contents of the spec file.
+
+    Returns:
+        str: The text after the leading frontmatter block, with CRLF endings normalized.
+    """
+    return _drop_leading_block(_normalize(text))
 
 
 def _first_paragraph(text: str) -> str:
@@ -291,7 +381,10 @@ def hit_summary(text: str) -> str:
     Returns:
         str: At most `SUMMARY_LIMIT` characters cut at a word boundary, or empty.
     """
-    spec = parse_spec(text, stem="")
+    return _hit_summary(parse_spec(text, stem=""))
+
+
+def _hit_summary(spec: ParsedSpec) -> str:
     summary = spec.meta.get("summary")
     result = summary.strip() if isinstance(summary, str) else ""
     if not result:

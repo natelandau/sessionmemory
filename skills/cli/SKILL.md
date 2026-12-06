@@ -46,7 +46,8 @@ Search the logs for why something was decided, what happened the last time an ar
 changed, or whether a fix was already tried. Learnings hold the distilled facts. Logs
 hold the history.
 
-Search specs before designing or changing a feature. A search hides superseded and
+Search specs before designing or changing a feature. A search matches a spec's whole
+text, and the hit shows the spec's summary. A search hides superseded and
 abandoned specs unless you pass `--include-retired`.
 
 Each hit is a path. Read it, or pass `--read` to get every hit's page in one call.

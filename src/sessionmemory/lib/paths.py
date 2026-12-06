@@ -1,9 +1,9 @@
 """Where a project's files live inside the vault.
 
 `learnings/` and `logs/` are fields: flat directories of pages, each with its own
-index. `specs/` is indexed too, with the same table but a derived embedding input, though
-it is not a field. `plans/`, `runbooks/`, `reference/`, `backlog.md`, and `local/` sit
-beside them and are never indexed. A project's files are found by its slug and nothing
+index. `specs/` is indexed too, with the same tables, a derived summary vector, and body
+chunks, though it is not a field. `plans/`, `runbooks/`, `reference/`, `backlog.md`, and
+`local/` sit beside them and are never indexed. A project's files are found by its slug and nothing
 else; there is no global scope.
 """
 

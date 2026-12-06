@@ -320,3 +320,20 @@ def test_truncate_utf8_cuts_to_the_limit_on_a_character_boundary():
 
     assert len(truncated.encode("utf-8")) <= field.PAGE_LIMIT
     assert truncated == "é" * 4096
+
+
+def test_chunk_body_chunks_text_within_the_limit():
+    """Verify a short body becomes one chunk led by the header."""
+    assert field.chunk_body("## A\n\nshort\n", header="T\n\n") == ["T\n\n## A\n\nshort\n"]
+
+
+@pytest.mark.parametrize("body", ["", "\n", "  \n\n"])
+def test_chunk_body_of_a_blank_body_is_empty(body):
+    """Verify a blank body yields no chunks."""
+    assert field.chunk_body(body, header="T\n\n") == []
+
+
+def test_chunk_header_skips_empty_lines():
+    """Verify empty lines drop out and an all-empty header is empty."""
+    assert field.chunk_header(["T", "", "S"]) == "T\nS\n\n"
+    assert field.chunk_header(["", ""]) == ""

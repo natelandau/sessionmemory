@@ -119,10 +119,11 @@ by hand under any other name is reported by `sessionmemory doctor` and is never 
 
 ## Specs, plans, runbooks, reference docs, and the backlog
 
-These sit beside the fields. Only specs are embedded, and only for `search --specs`.
-`sessionmemory new spec`, `sessionmemory new plan`, `sessionmemory new runbook`, and
-`sessionmemory new reference` write `title`, `created`, and `updated`, and a spec also
-gets `status: draft`. After that they are ordinary files, so edit them directly.
+These sit beside the fields. Only specs are embedded, and only for `search --specs`, which
+matches the whole text of each spec. `sessionmemory new spec`, `sessionmemory new plan`,
+`sessionmemory new runbook`, and `sessionmemory new reference` write `title`, `created`,
+and `updated`, and a spec also gets `status: draft`. After that they are ordinary files,
+so edit them directly.
 
 A spec or plan records work at the time it was designed, so its file is named for its
 local creation date and title, as `2026-09-03-export-invoices-as-ubl.md`. A plan is
@@ -317,13 +318,13 @@ embedding. For a page of 8192 bytes or less, the embedding is of the whole file,
 frontmatter included. For a longer page, the row embeds the first 8192 bytes, and a
 second table, `chunks`, holds one embedding for each part of the page.
 
-A spec is different. Specs average 14KB and reach 40KB, and only the first 8192 bytes
-fit one embedding, so a spec embeds a derived text instead: its title, the text under its
-title, its `summary`, its goal and purpose sections, its `## ` headings joined by `; `,
-and its decision sections, cut at the last whole line within 8192 bytes. The body is never
-embedded. Search only has to land on the right spec, and a reader opens the file for the
-detail. A spec is found by its title and headings, which a file name cannot carry once a
-topic crosses several features.
+A spec is different. Specs average 14KB and reach 40KB, so a spec of any size has two
+kinds of embedding. Its row embeds a derived text: its title, the text under its title, its
+`summary`, its goal and purpose sections, its `## ` headings joined by `; `, and its
+decision sections, cut at the last whole line within 8192 bytes. The `chunks` table also
+holds one embedding for each heading-aligned part of the body, each led by the spec's
+title and summary. A search matches the whole text of a spec, so a word that appears only
+deep in a section is found. A search returns one hit per spec.
 
 The index is derived and disposable. It is gitignored, it is never backed up, and
 deleting it costs nothing:
@@ -354,8 +355,8 @@ migration is needed.
 ## What a session receives
 
 `sessionmemory inject` prints one block: a fixed guidance section that says how to read
-and write the vault, then the title of every learning the project holds, then the name of every reference
-doc and every runbook, then a count of open backlog items and a count of specs. No
+and write the vault, then the title of every learning the project holds, then the name of
+every reference doc and every runbook, then a count of open backlog items and a count of specs. No
 summaries, no bodies, no triggers.
 
 Specs are counted rather than listed because a spec outlives the work it describes. A
@@ -411,9 +412,9 @@ Two deviations from the format are deliberate. **The vector index is not committ
 The spec says a field carries one. Here it is gitignored and rebuilt, because committing
 a 768-dimension float32 blob for every page would churn git history on every write.
 `sessionmemory export` builds a fresh index into the zip, so a distributed field does
-carry one. **The index holds a second table.** A page longer than 8192 bytes also has one
-vector per chunk in a `chunks` table, which the spec does not define. A tool that reads
-only the `pages` table still gets a valid index.
+carry one. **The index holds a second table.** A page longer than 8192 bytes, and every
+spec, also has one vector per chunk in a `chunks` table, which the spec does not define.
+A tool that reads only the `pages` table still gets a valid index.
 
 `index.md` and `listing.md` are optional, and this vault writes neither. That is a choice
 rather than a deviation. Nothing here is distributed as a field with an introduction, and

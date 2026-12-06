@@ -15,8 +15,9 @@ from sessionmemory.lib import field, fieldindex, specs
 from sessionmemory.lib.embed import StubEmbedder
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
+    from typing import Any
 
 NOW = "2026-09-01T14:03:11Z"
 
@@ -215,7 +216,7 @@ def _spec(directory: Path, name: str, text: str) -> Path:
 
 
 def test_refresh_embeds_a_spec_by_its_derived_input(tmp_path, monkeypatch):
-    """Verify a specs directory embeds specs.embedding_input, not the whole file."""
+    """Verify a spec's page vector embeds specs.embedding_input rather than the whole file."""
     directory = tmp_path / "specs"
     _spec(directory, "2026-10-03-pricing.md", "# Pricing\n\n## Problem\n\nSECRET-BODY\n")
     seen: list[str] = []
@@ -225,7 +226,7 @@ def test_refresh_embeds_a_spec_by_its_derived_input(tmp_path, monkeypatch):
         embedder, "encode_documents", lambda texts: seen.extend(texts) or original(texts)
     )
     fieldindex.refresh(directory, embedder)
-    assert seen == ["Pricing\n\nProblem"]
+    assert "Pricing\n\nProblem" in seen
 
 
 @pytest.mark.parametrize(
@@ -331,23 +332,32 @@ def test_refresh_stamps_a_specs_index_with_the_input_version(tmp_path):
 
     fieldindex.refresh(directory, embedder)
 
-    assert _user_version(fieldindex.index_path(directory, embedder)) == specs.INPUT_VERSION
+    assert _user_version(fieldindex.index_path(directory, embedder)) == specs.INDEX_VERSION
 
 
-def test_refresh_reembeds_every_spec_when_the_input_version_differs(tmp_path, monkeypatch):
-    """Verify an index stamped with another input version is cleared and every spec re-embedded."""
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        pytest.param(specs.INDEX_VERSION + 1, id="newer"),
+        pytest.param(specs.INDEX_VERSION - 1, id="previous-chunk-rule"),
+        pytest.param(specs.INDEX_VERSION - 100, id="previous-input-version"),
+        pytest.param(2, id="input-version-2-before-chunks"),
+    ],
+)
+def test_refresh_reembeds_every_spec_when_the_index_version_differs(tmp_path, stamp):
+    """Verify a specs index stamped with another index version is cleared and re-embedded."""
     directory = tmp_path / "specs"
     _spec(directory, "a.md", "# A\n")
     _spec(directory, "b.md", "# B\n")
     embedder = StubEmbedder()
     fieldindex.refresh(directory, embedder)
     index = fieldindex.index_path(directory, embedder)
-    _set_user_version(index, specs.INPUT_VERSION + 1)
+    _set_user_version(index, stamp)
 
     result = fieldindex.refresh(directory, embedder)
 
     assert (result.added, result.unchanged) == (2, 0)
-    assert _user_version(index) == specs.INPUT_VERSION
+    assert _user_version(index) == specs.INDEX_VERSION
     assert fieldindex.refresh(directory, embedder).unchanged == 2
 
 
@@ -433,15 +443,62 @@ def test_refresh_stores_chunks_only_for_a_long_page(tmp_path):
     assert _hashes(index, "chunks") == {page_hash}
 
 
-def test_refresh_stores_no_chunks_for_a_long_spec(tmp_path):
-    """Verify a spec over the page limit is embedded by its derived input alone."""
+def test_refresh_chunks_a_short_spec(tmp_path):
+    """Verify a spec within the page limit gets body chunks that rank it."""
     directory = tmp_path / "specs"
-    _spec(directory, "2026-10-03-long.md", "# Long\n\n" + _long_body(8))
+    text = "---\ntitle: A\n---\n# A\n\n## Goal\n\n" + "Reconcile invoices nightly. " * 5
+    assert len(text.encode()) < 300
+    _spec(directory, "a.md", text)
+    _spec(directory, "b.md", "# B\n\n## Goal\n\nSomething else entirely.\n")
     embedder = StubEmbedder()
+    query = specs.chunk_inputs(text, stem="a")[0]
 
+    ranking = fieldindex.rank_pages(directory, embedder, query)
+
+    assert ("a.md", 0) in _chunk_rows(fieldindex.index_path(directory, embedder))
+    assert ranking[0].filename == "a.md"
+    assert ranking[0].distance == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("directory_name", "filename", "text"),
+    [
+        ("specs", "a.md", "---\ntitle: A\nstatus: draft\n---\n"),
+        ("learnings", "a.md", f"---\ntitle: A\nsummary: {'s' * 9000}\n---\n\n   \n"),
+    ],
+    ids=["frontmatter-only-spec", "long-field-page-with-blank-body"],
+)
+def test_refresh_leaves_a_page_with_a_blank_body_unchanged(
+    tmp_path, directory_name, filename, text
+):
+    """Verify a page whose body yields no chunks reads as fresh on the next refresh."""
+    directory = tmp_path / directory_name
+    _spec(directory, filename, text)
+    embedder = StubEmbedder()
     fieldindex.refresh(directory, embedder)
 
+    result = fieldindex.refresh(directory, embedder)
+
     assert _chunk_rows(fieldindex.index_path(directory, embedder)) == []
+    assert (result.updated, result.unchanged) == (0, 1)
+
+
+def test_search_hides_a_superseded_spec_found_by_a_chunk(tmp_path):
+    """Verify a retired spec matched only through a chunk stays hidden unless asked for."""
+    directory = tmp_path / "specs"
+    text = "---\ntitle: Old\nstatus: superseded\n---\n# Old\n\n## Goal\n\nRetry webhooks.\n"
+    _spec(directory, "old.md", text)
+    _spec(directory, "new.md", "# New\n\n## Goal\n\nSomething else.\n")
+    query = specs.chunk_inputs(text, stem="old")[0]
+
+    def names(exclude: Callable[[dict[str, Any]], bool] | None) -> list[str]:
+        hits = fieldindex.search(
+            directory, StubEmbedder(), query, limit=5, cutoffs=_ADMIT_ALL, exclude=exclude
+        )
+        return [hit.path.name for hit in hits]
+
+    assert "old.md" not in names(specs.is_retired)
+    assert "old.md" in names(None)
 
 
 def test_refresh_stores_no_chunks_for_a_short_page_with_invalid_utf8(tmp_path):

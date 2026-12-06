@@ -6,6 +6,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -307,14 +308,31 @@ def test_stale_indexes_reports_an_unreadable_index_and_a_stale_one(tmp_path):
     assert {f.path for f in findings} == {str(learnings), str(logs)}
 
 
-def test_stale_indexes_reports_a_specs_index_behind_its_specs(tmp_path):
+def _edit_spec(spec: Path) -> None:
+    spec.write_text("# A\n\nChanged text.\n", encoding="utf-8")
+
+
+def _write_index(field_dir: Path, sql: str) -> None:
+    with closing(sqlite3.connect(fieldindex.index_path(field_dir, StubEmbedder()))) as conn:
+        conn.execute(sql)
+        conn.commit()
+
+
+def _delete_chunk_rows(spec: Path) -> None:
+    _write_index(field_dir=spec.parent, sql="DELETE FROM chunks")
+
+
+@pytest.mark.parametrize(
+    "make_stale", [_edit_spec, _delete_chunk_rows], ids=["edited-spec", "missing-chunks"]
+)
+def test_stale_indexes_reports_a_specs_index_behind_its_specs(tmp_path, make_stale):
     """Verify the specs directory is checked for a stale index like a field."""
     specs = tmp_path / "projects" / "demo" / "specs"
     specs.mkdir(parents=True)
     spec = specs / "2026-09-01-a.md"
     spec.write_text("# A\n\nGoal text.\n", encoding="utf-8")
     fieldindex.refresh(specs, StubEmbedder())
-    spec.write_text("# A\n\nChanged text.\n", encoding="utf-8")
+    make_stale(spec)
 
     findings = doctor.stale_indexes(tmp_path, StubEmbedder())
 
@@ -574,10 +592,7 @@ def test_stale_indexes_reports_an_index_built_under_another_rule_version(
     """Verify an index stamped with an old input or chunk rule version reads as behind its pages."""
     page = _project_file(tmp_path, "demo", directory, name, text)
     fieldindex.refresh(page.parent, StubEmbedder())
-    conn = sqlite3.connect(fieldindex.index_path(page.parent, StubEmbedder()))
-    conn.execute("PRAGMA user_version = 0")
-    conn.commit()
-    conn.close()
+    _write_index(field_dir=page.parent, sql="PRAGMA user_version = 0")
 
     findings = doctor.stale_indexes(tmp_path, StubEmbedder())
 

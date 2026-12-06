@@ -7,7 +7,6 @@ repair, because repair is what grew to three hundred lines last time.
 
 from __future__ import annotations
 
-import hashlib
 import re
 import shlex
 import sqlite3
@@ -943,19 +942,10 @@ def _is_stale(directory: Path, embedder: Embedder) -> str | None:
     except sqlite3.DatabaseError:
         return "index is not a readable database; run: sessionmemory reindex"
     try:
-        if fieldindex.is_outdated(conn=conn, field_dir=directory):
-            return STALE_INDEX_MESSAGE
-        stored = {
-            row["filename"]: row["sha256_hash"]
-            for row in conn.execute("SELECT filename, sha256_hash FROM pages")
-        }
+        behind = fieldindex.is_behind(conn=conn, field_dir=directory)
     finally:
         conn.close()
-    current = {
-        path.name: hashlib.sha256(path.read_bytes()).digest()
-        for path in field.iter_pages(directory)
-    }
-    return None if stored == current else STALE_INDEX_MESSAGE
+    return STALE_INDEX_MESSAGE if behind else None
 
 
 def stale_indexes(vault: Path, embedder: Embedder) -> list[Finding]:
