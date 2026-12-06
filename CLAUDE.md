@@ -118,7 +118,9 @@ never let it write an index ours reads: its Ollama vectors need not match fastem
   goes into `write_page`, not beside it.
 - A page over 8KB is embedded as its first 8KB in `pages` plus one vector per
   heading-aligned chunk in `chunks`. `field.chunk_inputs` owns the chunk rule; bump
-  `field.CHUNK_RULE_VERSION` when it changes.
+  `field.CHUNK_RULE_VERSION` when it changes; that also rebuilds every specs index, since
+  specs share `chunk_header` and `chunk_body`. Every spec with a non-blank body is chunked
+  at any size, by `specs.chunk_inputs`.
 - `lib/backlog.py` owns the backlog item shape. `new backlog` is the CLI's only write to
   `backlog.md`, and it only appends.
 - `lib/localmd.py` owns local entries (`CLAUDE.local.md`, `skills/<n>`, `rules/<n>`, any
@@ -154,8 +156,10 @@ never let it write an index ours reads: its Ollama vectors need not match fastem
 - The index is derived and disposable. Never treat a value read from it as
   authoritative. Freshness is the sha256 of raw bytes, and `search` refreshes before
   querying, so nothing depends on `reindex` having run.
-- Bump `specs.INPUT_VERSION` whenever `specs.embedding_input` changes what it derives,
-  since the hash cannot see that change.
+- Bump `specs.INPUT_VERSION` whenever `specs.embedding_input` or `specs.chunk_inputs`
+  changes what it derives, since the hash cannot see that change. A bump rebuilds every
+  specs index, and no field index. A specs index is stamped `specs.INDEX_VERSION`, which
+  combines it with `field.CHUNK_RULE_VERSION`.
 - Search thresholds (`FIELD_CUTOFFS`, `SPECS_CUTOFFS`, `MIN_BACKGROUND_PAGES`,
   `FALLBACK_BACKGROUND`) came from labeled queries against real vaults. Change them only
   by re-measuring with `scripts/search_bench.py`, never by reasoning about one query. The

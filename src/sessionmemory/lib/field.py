@@ -26,14 +26,15 @@ from sessionmemory.lib.ids import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
 PAGE_LIMIT = 8192
-# Bump whenever `chunk_inputs` or a field page's embedding input changes what it derives
-# from the same text. Freshness is by file hash, so without this an unchanged page would
-# keep vectors built under the old rule.
-CHUNK_RULE_VERSION = 1
+# Bump whenever `chunk_inputs`, `chunk_header`, `chunk_body`, or a field page's embedding
+# input changes what it derives from the same text. Freshness is by file hash, so without
+# this an unchanged page would keep vectors built under the old rule. A bump rebuilds every
+# field index and every specs index, since specs share the chunk rule.
+CHUNK_RULE_VERSION = 2
 
 # An ATX heading line. A bare `#` counts, as CommonMark reads it as an empty heading.
 HEADING_LINE = re.compile(r"^#{1,6}(?:\s|$)")
@@ -133,7 +134,20 @@ def parse_page(path: Path, raw: bytes) -> Page:
     Returns:
         Page: The parsed page.
     """
-    text = raw.decode("utf-8", errors="replace")
+    return parse_text(path=path, text=raw.decode("utf-8", errors="replace"))
+
+
+def parse_text(path: Path, text: str) -> Page:
+    """Build a page from text already decoded, so a caller that needs the text decodes once.
+
+    Args:
+        path: Where the text was read from.
+        text: The file's decoded text. A missing or broken frontmatter block leaves the
+            whole text as the body.
+
+    Returns:
+        Page: The parsed page.
+    """
     try:
         meta, body = parse(text)
     except FrontmatterError:
@@ -287,14 +301,21 @@ def _byte_length(text: str) -> int:
     return len(text.encode("utf-8"))
 
 
-def _chunk_header(meta: Mapping[str, Any]) -> str:
-    lines = [
-        value for key in ("title", "summary") if isinstance(value := meta.get(key), str) and value
-    ]
-    if not lines:
+def chunk_header(lines: Sequence[str]) -> str:
+    """Build the text that leads every chunk so each one carries the page's identity.
+
+    Args:
+        lines: Header lines such as a title and a summary. Empty strings are skipped.
+
+    Returns:
+        The lines joined by newlines, cut to half of `PAGE_LIMIT`, then a blank line. Empty
+        when every line is empty.
+    """
+    kept = [line for line in lines if line]
+    if not kept:
         return ""
     separator = "\n\n"
-    return truncate_utf8(text="\n".join(lines), limit=PAGE_LIMIT // 2 - len(separator)) + separator
+    return truncate_utf8(text="\n".join(kept), limit=PAGE_LIMIT // 2 - len(separator)) + separator
 
 
 def _split_before_headings(lines: list[str]) -> list[str]:
@@ -383,10 +404,9 @@ def _pack(pieces: list[tuple[str, int]], budget: int) -> list[str]:
 def chunk_inputs(text: str) -> list[str]:
     """Split a long page into embedding inputs so text past `PAGE_LIMIT` is searchable.
 
-    Each input is the page's title and summary followed by a run of the body cut at
-    headings, then blank lines, then lines, then characters, so a chunk keeps whole
-    sections where it can. Call it for the extra vectors only: a page within the limit
-    needs none, and its own vector already covers all of it.
+    Each input is the page's title and summary followed by a run of the body, cut by
+    `chunk_body`. Call it for the extra vectors only: a page within the limit needs none,
+    and its own vector already covers all of it.
 
     Args:
         text: The page's full file text, frontmatter included.
@@ -400,7 +420,27 @@ def chunk_inputs(text: str) -> list[str]:
         meta, body = parse(text)
     except FrontmatterError:
         meta, body = {}, text
-    header = _chunk_header(meta)
+    lines = [
+        value for key in ("title", "summary") if isinstance(value := meta.get(key), str) and value
+    ]
+    return chunk_body(body=body, header=chunk_header(lines))
+
+
+def chunk_body(body: str, *, header: str) -> list[str]:
+    """Split a body into embedding inputs of at most `PAGE_LIMIT` bytes, at any body size.
+
+    Each input is `header` followed by a run of the body cut at headings, then blank lines,
+    then lines, then characters, so a chunk keeps whole sections where it can.
+
+    Args:
+        body: The page text without frontmatter.
+        header: The text that leads every chunk, from `chunk_header`.
+
+    Returns:
+        The inputs in page order, or an empty list when `body` is blank.
+    """
+    if not body.strip():
+        return []
     budget = PAGE_LIMIT - _byte_length(header)
 
     pieces = [

@@ -986,7 +986,7 @@ one, so two pages with the same title never collide.
 Create a spec for this project. A spec is a plain file, not a page: it has no size limit,
 and its summary is optional. `sessionmemory search --specs` finds it by an embedding of
 its title, its opening paragraph, its summary, its headings, and its goal and decision
-sections, never by the whole body.
+sections, and by every part of its body.
 
 | Option         | What it does                                                                |
 | -------------- | --------------------------------------------------------------------------- |
@@ -1443,10 +1443,10 @@ one, else the first prose paragraph of its goal, purpose, intent, summary, or ov
 sections, else the text directly under the title, else the first prose paragraph of any
 section other than `Status`. The summary is cut at 300 characters on a word boundary.
 
-A spec is searched through an embedding of its title, the text under its title, its
-`summary`, its goal and purpose sections, its `## ` headings, and its decision sections,
-never its whole body, and capped at 8192 bytes. A word that appears only deep in a
-section can therefore not be found. Search by the topic the spec names.
+A spec is searched through two kinds of embedding. One covers its title, the text under
+its title, its `summary`, its goal and purpose sections, its `## ` headings, and its
+decision sections. The others cover each heading-aligned part of the whole body. A word
+that appears only deep in a section is found, and a search returns one hit per spec.
 
 A superseded or abandoned spec is left out, because the spec that replaced it is the
 answer. `--include-retired` brings it back, marked `(superseded)` or `(abandoned)` after
@@ -1482,10 +1482,13 @@ With `--json`, a spec hit adds its `status`, which is `draft`, `shipped`, `super
 ```
 
 Specs have their own numbers: a distance of 0.42, a margin of 0.19, and a gap of 0.02
-among the 11 nearest specs. A spec is embedded from its title and headings, not its body,
-and specs spread wider than learnings, so they were measured apart. Measured on 50 queries
-against one project's specs, these numbers returned a spec for 1 of 10 queries with no
-answer and missed 6 of 40 answers.
+among the 11 nearest specs. A spec has one page vector, which embeds its title, opening
+text, summary, purpose and decision sections, and headings. Its body is also cut into
+chunks, each with its own vector, so text outside those parts is searchable. Specs spread
+wider than learnings, so their numbers were measured apart. Measured on 62 labeled
+queries against one project's specs, 50 with an answer and 12 without, these numbers
+returned no spec for 13 of the 50 queries with an answer and returned a spec for 4 of the
+12 queries without one. Precision is 0.72 and recall is 0.74.
 
 ## `sessionmemory inject`
 
@@ -1538,8 +1541,9 @@ all for a script.
     and one that will never be done, directly; never tick or annotate it. Git history is the record of what was finished.
   - Specs: `specs/` holds one design record per feature, named `<date>-<topic>.md`
     and kept after the work ships. Before designing or changing a feature, search
-    them: `sessionmemory search "<words>" --specs` (listing the directory works too), so a
-    decision already made is not made again. `sessionmemory new spec --title "..." --cwd .`
+    them so a decision already made is not made again: `sessionmemory search "<words>" --specs`.
+    A search matches a spec's whole text; listing the directory works too.
+    `sessionmemory new spec --title "..." --cwd .`
     creates one and prints its path. Open every spec with a short paragraph directly
     under the `# ` title saying what it is for. A search shows the frontmatter
     `summary`, else a goal or purpose section's first paragraph, else that opening one.

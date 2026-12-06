@@ -7,13 +7,13 @@ read, and every read refreshes first so nobody has to remember `reindex`.
 There is no application lock. A page write is an atomic rename, SQLite serializes its
 own writers, and a corrupt file is discarded and rebuilt rather than reported.
 
-A field page embeds its first `PAGE_LIMIT` bytes. A page longer than that also stores one
-vector per chunk in `chunks`, keyed by filename and ordinal and carrying the page's hash,
-so a chunk row is recognizable as stale when another tool rewrites `pages` without
+A field page embeds its first `PAGE_LIMIT` bytes. A page longer than that also stores
+one vector per chunk in `chunks`, keyed by filename and ordinal and carrying the page's
+hash, so a chunk row is recognizable as stale when another tool rewrites `pages` without
 touching `chunks`. A page within the limit has no chunk rows. A `specs/` directory is
-indexed the same way, with the same table and file name, but embeds
-`specs.embedding_input`, a derived input of the title and headings, since a spec's body
-is too long and too uniform to embed whole.
+indexed the same way, with the same tables and file name, but its page vector embeds
+`specs.embedding_input`, a derived summary input, and every spec with a non-blank body
+is chunked at any size, so a passage the headings do not name is still found.
 """
 
 from __future__ import annotations
@@ -116,8 +116,8 @@ class Cutoffs:
 #   small field of similar pages, where every page sits near the median and no answer can
 #   clear the margin.
 #
-# `max_distance` caps both. Specs are embedded from a derived input rather than the whole
-# page and spread wider, so they were measured apart from the fields.
+# `max_distance` caps both. Spec hits are scored against a summary vector and body chunks, and
+# spread wider, so they were measured apart from the fields.
 FIELD_CUTOFFS = Cutoffs(max_distance=0.45, min_margin=0.17, min_drop=0.05, drop_window=5)
 SPECS_CUTOFFS = Cutoffs(max_distance=0.42, min_margin=0.19, min_drop=0.02, drop_window=11)
 
@@ -175,19 +175,13 @@ def _is_specs(field_dir: Path) -> bool:
     return field_dir.name == paths.SPECS_DIR
 
 
-def _embedding_text(path: Path, text: str, *, is_specs: bool) -> str:
-    if is_specs:
-        return specs.embedding_input(text, stem=path.stem)
-    return field.truncate_utf8(text=text, limit=field.PAGE_LIMIT)
-
-
 def _mtime_iso(path: Path) -> str:
     stamp = dt.datetime.fromtimestamp(path.stat().st_mtime, tz=dt.UTC)
     return stamp.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _rule_version(field_dir: Path) -> int:
-    return specs.INPUT_VERSION if _is_specs(field_dir) else field.CHUNK_RULE_VERSION
+    return specs.INDEX_VERSION if _is_specs(field_dir) else field.CHUNK_RULE_VERSION
 
 
 def is_outdated(conn: sqlite3.Connection, field_dir: Path) -> bool:
@@ -201,10 +195,22 @@ def is_outdated(conn: sqlite3.Connection, field_dir: Path) -> bool:
         field_dir: A field or a `specs/` directory.
 
     Returns:
-        bool: True when the index's stamp is not `specs.INPUT_VERSION` for `specs/` or
+        bool: True when the index's stamp is not `specs.INDEX_VERSION` for `specs/` or
             `field.CHUNK_RULE_VERSION` for a field.
     """
     return conn.execute("PRAGMA user_version").fetchone()[0] != _rule_version(field_dir)
+
+
+@dataclasses.dataclass(frozen=True)
+class _StalePage:
+    """A new or changed page, with the bytes its hash was taken from."""
+
+    path: Path
+    raw: bytes
+    sha256_hash: bytes
+    # Taken right after the read, so a page removed while others are hashed cannot fail
+    # the refresh and the time matches the bytes stored.
+    last_modified: str
 
 
 @dataclasses.dataclass(frozen=True)
@@ -219,6 +225,136 @@ class _PendingPage:
     chunk_inputs: list[str]
 
 
+def _expects_chunks(path: Path, raw: bytes, *, is_specs: bool) -> bool:
+    """Report whether the chunk function for this page returns any chunks, without running it.
+
+    It must agree with `_pending_page`'s chunks exactly: a page that expects chunks but
+    gets none never reads as fresh and is re-embedded on every refresh.
+    """
+    if is_specs:
+        return bool(specs.body_after_frontmatter(raw.decode("utf-8", errors="replace")).strip())
+    return _over_page_limit(raw) and bool(field.parse_page(path=path, raw=raw).body.strip())
+
+
+def _over_page_limit(raw: bytes) -> bool:
+    # The limit is on the file's bytes: replacement characters can push the decoded
+    # text of a short page past it.
+    return len(raw) > field.PAGE_LIMIT
+
+
+@dataclasses.dataclass(frozen=True)
+class _IndexedHashes:
+    """The hashes an index holds, read once so every page's freshness is a lookup."""
+
+    pages: dict[str, bytes]
+    # A chunked page's chunks may lack its current hash when another writer replaced its
+    # `pages` row, so a matching page hash alone does not make such a page fresh.
+    chunks: set[tuple[str, bytes]]
+
+
+def _indexed_hashes(conn: sqlite3.Connection) -> _IndexedHashes:
+    return _IndexedHashes(
+        pages={
+            row["filename"]: row["sha256_hash"]
+            for row in conn.execute("SELECT filename, sha256_hash FROM pages")
+        },
+        # Every chunked page has an ordinal-0 row, and all of a page's chunks carry one
+        # hash, so one row per page answers the lookup.
+        chunks={
+            (row["filename"], row["sha256_hash"])
+            for row in conn.execute("SELECT filename, sha256_hash FROM chunks WHERE ordinal = 0")
+        },
+    )
+
+
+def _is_fresh(
+    path: Path, raw: bytes, digest: bytes, *, indexed: _IndexedHashes, is_specs: bool
+) -> bool:
+    if indexed.pages.get(path.name) != digest:
+        return False
+    # Checked before `_expects_chunks` so an unchanged, chunked page is never decoded.
+    if (path.name, digest) in indexed.chunks:
+        return True
+    return not _expects_chunks(path=path, raw=raw, is_specs=is_specs)
+
+
+@dataclasses.dataclass(frozen=True)
+class _RefreshPlan:
+    """What a refresh of one index must change, found by hashing pages without embedding."""
+
+    outdated: bool
+    indexed: _IndexedHashes
+    stale: list[_StalePage]
+    unchanged: int
+    gone: list[str]
+
+
+def _plan_refresh(conn: sqlite3.Connection, field_dir: Path) -> _RefreshPlan:
+    is_specs = _is_specs(field_dir)
+    outdated = is_outdated(conn=conn, field_dir=field_dir)
+    # An index built under another rule reads as empty, so every page is stale.
+    indexed = _IndexedHashes(pages={}, chunks=set()) if outdated else _indexed_hashes(conn)
+    stale: list[_StalePage] = []
+    unchanged = 0
+    seen: set[str] = set()
+    for path in field.iter_pages(field_dir):
+        seen.add(path.name)
+        raw = path.read_bytes()
+        digest = hashlib.sha256(raw).digest()
+        if _is_fresh(path=path, raw=raw, digest=digest, indexed=indexed, is_specs=is_specs):
+            unchanged += 1
+        else:
+            stale.append(
+                _StalePage(path=path, raw=raw, sha256_hash=digest, last_modified=_mtime_iso(path))
+            )
+    return _RefreshPlan(
+        outdated=outdated,
+        indexed=indexed,
+        stale=stale,
+        unchanged=unchanged,
+        gone=sorted(set(indexed.pages) - seen),
+    )
+
+
+def is_behind(conn: sqlite3.Connection, field_dir: Path) -> bool:
+    """Report whether a refresh of this index would change anything.
+
+    Applies the same freshness rule as a refresh without embedding, so a health check can
+    report an index behind its pages at the cost of hashing them.
+
+    Args:
+        conn: An open index of `field_dir`.
+        field_dir: A field or a `specs/` directory.
+
+    Returns:
+        bool: True when the index was built under another rule, lacks a page or a page's
+            chunks, holds an old hash, or lists a page that is gone.
+    """
+    plan = _plan_refresh(conn=conn, field_dir=field_dir)
+    return plan.outdated or bool(plan.stale) or bool(plan.gone)
+
+
+def _pending_page(stale: _StalePage, *, is_specs: bool) -> _PendingPage:
+    path = stale.path
+    # Hash the raw bytes so freshness tracks the file as written; a page saved
+    # with invalid UTF-8 is still indexed rather than crashing the refresh.
+    text = stale.raw.decode("utf-8", errors="replace")
+    if is_specs:
+        inputs = specs.index_inputs(text=text, stem=path.stem)
+        page_input, chunks = inputs.page_input, inputs.chunk_inputs
+    else:
+        page_input = field.truncate_utf8(text=text, limit=field.PAGE_LIMIT)
+        chunks = field.chunk_inputs(text) if _over_page_limit(stale.raw) else []
+    return _PendingPage(
+        filename=path.name,
+        frontmatter=json.dumps(field.parse_text(path=path, text=text).meta),
+        last_modified=stale.last_modified,
+        sha256_hash=stale.sha256_hash,
+        page_input=page_input,
+        chunk_inputs=chunks,
+    )
+
+
 def _delete_rows(conn: sqlite3.Connection, filenames: list[str]) -> None:
     conn.executemany("DELETE FROM pages WHERE filename = ?", [(name,) for name in filenames])
     conn.executemany("DELETE FROM chunks WHERE filename = ?", [(name,) for name in filenames])
@@ -226,53 +362,9 @@ def _delete_rows(conn: sqlite3.Connection, filenames: list[str]) -> None:
 
 def _refresh(conn: sqlite3.Connection, field_dir: Path, embedder: Embedder) -> Refresh:
     is_specs = _is_specs(field_dir)
-    # An index built under another rule is treated as empty here and wiped only after
-    # embedding.
-    outdated = is_outdated(conn=conn, field_dir=field_dir)
-    stored = (
-        {}
-        if outdated
-        else {
-            row["filename"]: row["sha256_hash"]
-            for row in conn.execute("SELECT filename, sha256_hash FROM pages")
-        }
-    )
-    # A long page's chunks may lack its current hash when another writer replaced its
-    # `pages` row, so a matching page hash alone does not make a long page fresh.
-    chunked: set[tuple[str, bytes]] = (
-        set()
-        if outdated
-        else {
-            (row["filename"], row["sha256_hash"])
-            for row in conn.execute("SELECT DISTINCT filename, sha256_hash FROM chunks")
-        }
-    )
-    pending: list[_PendingPage] = []
-    unchanged = 0
-    seen: set[str] = set()
-    for path in field.iter_pages(field_dir):
-        seen.add(path.name)
-        raw = path.read_bytes()
-        digest = hashlib.sha256(raw).digest()
-        # The limit is on the file's bytes: replacement characters can push the decoded
-        # text of a short page past it.
-        is_long = len(raw) > field.PAGE_LIMIT and not is_specs
-        if stored.get(path.name) == digest and (not is_long or (path.name, digest) in chunked):
-            unchanged += 1
-            continue
-        # Hash the raw bytes so freshness tracks the file as written; a page saved
-        # with invalid UTF-8 is still indexed rather than crashing the refresh.
-        text = raw.decode("utf-8", errors="replace")
-        pending.append(
-            _PendingPage(
-                filename=path.name,
-                frontmatter=json.dumps(field.parse_page(path=path, raw=raw).meta),
-                last_modified=_mtime_iso(path),
-                sha256_hash=digest,
-                page_input=_embedding_text(path=path, text=text, is_specs=is_specs),
-                chunk_inputs=field.chunk_inputs(text) if is_long else [],
-            )
-        )
+    # An outdated index is wiped only after embedding.
+    plan = _plan_refresh(conn=conn, field_dir=field_dir)
+    pending = [_pending_page(stale=stale, is_specs=is_specs) for stale in plan.stale]
 
     # One call embeds every page input and chunk input, so the model batches across pages.
     # It runs before any write: the first write takes SQLite's write lock, which would lock
@@ -293,14 +385,13 @@ def _refresh(conn: sqlite3.Connection, field_dir: Path, embedder: Embedder) -> R
             for ordinal, vector in enumerate(page_chunk_vectors)
         )
 
-    gone = sorted(set(stored) - seen)
-    if outdated:
+    if plan.outdated:
         conn.execute("DELETE FROM pages")
         conn.execute("DELETE FROM chunks")
         conn.execute(f"PRAGMA user_version = {int(_rule_version(field_dir))}")
     # A pending page's `pages` row is replaced by the insert below, so deleting it here
     # matters only for its old chunks, which a page that shrank would otherwise keep.
-    _delete_rows(conn=conn, filenames=[*gone, *(page.filename for page in pending)])
+    _delete_rows(conn=conn, filenames=[*plan.gone, *(page.filename for page in pending)])
     conn.executemany(
         "INSERT OR REPLACE INTO pages (filename, frontmatter, last_modified, sha256_hash, embedding)"
         " VALUES (?, ?, ?, ?, ?)",
@@ -320,9 +411,12 @@ def _refresh(conn: sqlite3.Connection, field_dir: Path, embedder: Embedder) -> R
         chunk_rows,
     )
     conn.commit()
-    added = sum(1 for page in pending if page.filename not in stored)
+    added = sum(1 for page in pending if page.filename not in plan.indexed.pages)
     return Refresh(
-        added=added, updated=len(pending) - added, removed=len(gone), unchanged=unchanged
+        added=added,
+        updated=len(pending) - added,
+        removed=len(plan.gone),
+        unchanged=plan.unchanged,
     )
 
 

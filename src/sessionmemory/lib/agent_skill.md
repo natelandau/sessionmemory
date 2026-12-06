@@ -220,7 +220,8 @@ that names another machine's home folder is fixed by editing that path.
 
 Each field, and `specs/`, has one SQLite index file named for the embedding model. It is
 derived from the markdown and safe to delete. `sessionmemory search` refreshes the index
-it reads, so a stale index is never wrong for long. After cloning a vault, or when
+it reads, so a stale index is never wrong for long. A spec search matches the spec's
+whole text, and each hit shows the spec's summary. After cloning a vault, or when
 `doctor` reports an index problem, run `sessionmemory reindex --all`.
 
 ## Settings

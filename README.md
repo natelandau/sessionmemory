@@ -240,8 +240,9 @@ all for a script.
     and one that will never be done, directly; never tick or annotate it. Git history is the record of what was finished.
   - Specs: `specs/` holds one design record per feature, named `<date>-<topic>.md`
     and kept after the work ships. Before designing or changing a feature, search
-    them: `sessionmemory search "<words>" --specs` (listing the directory works too), so a
-    decision already made is not made again. `sessionmemory new spec --title "..." --cwd .`
+    them so a decision already made is not made again: `sessionmemory search "<words>" --specs`.
+    A search matches a spec's whole text; listing the directory works too.
+    `sessionmemory new spec --title "..." --cwd .`
     creates one and prints its path. Open every spec with a short paragraph directly
     under the `# ` title saying what it is for. A search shows the frontmatter
     `summary`, else a goal or purpose section's first paragraph, else that opening one.

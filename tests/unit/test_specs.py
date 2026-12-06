@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
-from sessionmemory.lib import frontmatter, specs
+from sessionmemory.lib import field, frontmatter, specs
 
 
 @pytest.mark.parametrize(
@@ -460,3 +462,51 @@ def test_status_problems_reports_a_spec_superseded_by_itself(name):
     assert specs.status_problems(meta, filename="a.md", siblings={"a.md", "b.md"}) == [
         "superseded_by names this spec"
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            "---\ntitle: T\nsummary: S\n---\n# T\n\n## Design\n\nUse a queue.\n",
+            ["T\nS\n\n# T\n\n## Design\n\nUse a queue.\n"],
+            id="short-with-frontmatter",
+        ),
+        pytest.param(
+            "# Queue design\n\nWhy we queue.\n\n## Design\n\nUse a queue.\n",
+            [
+                (
+                    "Queue design\nWhy we queue.\n\n"
+                    "# Queue design\n\nWhy we queue.\n\n## Design\n\nUse a queue.\n"
+                )
+            ],
+            id="no-frontmatter",
+        ),
+        pytest.param("---\ntitle: T\n---\n", [], id="only-frontmatter"),
+        pytest.param("\ufeff---\r\ntitle: T\r\n---\r\n", [], id="bom-crlf-only-frontmatter"),
+        pytest.param(
+            "---\ntitle: [unclosed\n---\n# T\n\nBody text.\n",
+            ["T\nBody text.\n\n# T\n\nBody text.\n"],
+            id="invalid-yaml-frontmatter",
+        ),
+    ],
+)
+def test_chunk_inputs_cover_a_spec_body_under_its_search_title(text, expected):
+    """Verify every spec body is chunked under a header of its title and summary."""
+    assert specs.chunk_inputs(text, stem="t") == expected
+
+
+def test_chunk_inputs_split_a_long_spec_at_its_headings():
+    """Verify a spec over the page limit is cut into chunks of whole sections within it."""
+    # Each section is about 3KB, so two fit in one chunk's budget and a third does not.
+    text = "# T\n" + "".join(f"\n## H{n}\n\n{'x' * 3000}\n" for n in range(8))
+
+    inputs = specs.chunk_inputs(text, stem="t")
+
+    assert [re.findall(r"^## (H\d)$", item, flags=re.MULTILINE) for item in inputs] == [
+        ["H0", "H1"],
+        ["H2", "H3"],
+        ["H4", "H5"],
+        ["H6", "H7"],
+    ]
+    assert all(len(item.encode()) <= field.PAGE_LIMIT for item in inputs)
