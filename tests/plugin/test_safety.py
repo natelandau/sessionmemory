@@ -347,9 +347,10 @@ _MAX_TIME_RATIO = 8
 
 
 def _scrub_seconds(text: str) -> float:
-    started = time.perf_counter()
+    # CPU time of this process, so other test workers competing for the CPU add no noise
+    started = time.process_time()
     scrub(text)
-    return time.perf_counter() - started
+    return time.process_time() - started
 
 
 def _scrub_time_ratio(small: str, large: str) -> float:
