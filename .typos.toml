@@ -5,4 +5,4 @@
         criticals = "criticals"
 
 [files]
-    extend-exclude = ["*_cache", "CHANGELOG.md"]
+    extend-exclude = ["*_cache", "CHANGELOG.md", "bench/vault/"]
