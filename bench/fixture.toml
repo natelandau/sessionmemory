@@ -1,0 +1,2037 @@
+# Labeled search queries for the invented corpus in bench/vault.
+#
+# Each case names the pages in one field of one project that answer its query, or an
+# empty list when no page there does. `note` says where the answer is and why no other
+# page in the field answers. scripts/search_bench.py scores the search against them.
+#
+# Sets: A asks learnings and logs, B asks specs, C asks for an exact identifier, and
+# D is answered only past byte 8192 of a log or in the body of a spec.
+
+# cassette-tui, set A
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "learnings"
+form = "question"
+query = "Why don't skipped songs raise the play count?"
+answers = ["a-listen-counts-in-history-jsonl-after-half-the-track-or-240-seconds.md"]
+note = "The whole page defines when a listen counts. No other learning names history.jsonl."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "learnings"
+form = "question"
+query = "What happens if I open two players at once?"
+answers = ["a-second-cassette-instance-is-refused-through-cassette-pid-not-sqlite.md"]
+note = "Body: two players fought over the queue table and SQLITE_BUSY, so cassette.pid is locked. The control socket page covers a second player only for the socket, not the database."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "learnings"
+form = "keywords"
+query = "duration column shifted right for japanese song names"
+answers = ["column-widths-use-glyphwidth-cell-width-never-str-len-or-chars-count.md"]
+note = "Body: width math goes through glyphwidth::cell_width. No other learning mentions CJK or cell width."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "learnings"
+form = "question"
+query = "Why do new albums not appear until I restart on Linux?"
+answers = ["library-watcher-hits-the-inotify-watch-limit-on-large-libraries-and.md"]
+note = "Whole page: ENOSPC switches the watcher to polling. The macOS rename page is about nookwatch events, not the limit."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "learnings"
+form = "question"
+query = "Why do I hear a tick between songs of a live album?"
+answers = ["gapless-mp3-needs-the-lame-header-s-encoder-delay-and-padding-else-a.md"]
+note = "Body: encoder delay and padding from the LAME header must be trimmed. The sample-rate gapless page explains a gap, not an MP3 click."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "learnings"
+form = "keywords"
+query = "desktop progress bar jumps to the end"
+answers = ["mpris-reports-position-in-microseconds-milliseconds-made-desktop.md"]
+note = "Whole page. No other learning mentions MPRIS or microseconds."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "learnings"
+form = "keywords"
+query = "high resolution tracks play extremely quiet"
+answers = ["vellumdec-hands-24-bit-audio-over-as-packed-s24-3le-convert-to-f32.md"]
+note = "Last paragraph: dividing by i32::MAX instead of 2^23. Only this page mentions 48 dB."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "learnings"
+form = "keywords"
+query = "equalizer presets per genre"
+answers = []
+note = "No learning mentions an equalizer; the decoder spec lists it only as a non-goal."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "learnings"
+form = "question"
+query = "How do I set a sleep timer that stops playback?"
+answers = []
+note = "No sleep timer anywhere in the project. The ui.tick_ms page says the loop sleeps when paused, which is unrelated."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "learnings"
+form = "question"
+query = "What happens when the USB DAC is unplugged during playback?"
+answers = []
+note = "Device loss is recorded only in the 2026-01-12 log and the decoder spec; no learning mentions USB, unplug, or a lost device."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "logs"
+form = "keywords"
+query = "visualizer low frequency bars barely move"
+answers = ["2026-03-18-14-02.md"]
+note = "Second paragraph: averaging flattened the bass bands, so each band takes the max. No other log discusses spectrum bands."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "logs"
+form = "keywords"
+query = "fading songs into each other unfinished branch"
+answers = ["2026-09-09-18-12.md"]
+note = "The four numbered problems and 'Not merged'. Only log that mentions crossfade."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "logs"
+form = "question"
+query = "Why was my misspelled setting silently ignored?"
+answers = ["2026-10-20-09-33.md"]
+note = "Did-you-mean uses Levenshtein distance of at most 2. Only log with a typo suggestion."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "logs"
+form = "keywords"
+query = "remote control path length limit on a mac"
+answers = ["2026-08-05-09-47.md"]
+note = "Socket path paragraph: TMPDIR pushed the path near the 104-byte sun_path limit. Only log naming TMPDIR."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "logs"
+form = "question"
+query = "When was the synced lyrics pane implemented?"
+answers = []
+note = "Lyrics exist only as a draft spec and a learning; no log mentions lyrics or .lrc files."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "logs"
+form = "keywords"
+query = "scrobbling listens to a web service"
+answers = []
+note = "No log mentions scrobbling; listen history is recorded only in a learning."
+
+[[case]]
+set = "A"
+project = "cassette-tui"
+field = "logs"
+form = "keywords"
+query = "Windows terminal build support"
+answers = []
+note = "Windows appears only as the Windows-1252 cue codepage in 2026-11-17, which does not answer."
+
+# cassette-tui, set B
+
+[[case]]
+set = "B"
+project = "cassette-tui"
+field = "specs"
+form = "keywords"
+query = "reasons playlists moved into a database"
+answers = ["2026-02-02-playlists-as-json-files.md", "2026-03-30-sqlite-library-and-playlist-store.md"]
+note = "The JSON spec's Outcome section, and the SQLite spec's Alternatives (two crash-safety stories, name collision). No other spec discusses the change."
+
+[[case]]
+set = "B"
+project = "cassette-tui"
+field = "specs"
+form = "question"
+query = "How do I script the player from a shell?"
+answers = ["2026-08-01-remote-control-socket-and-cassette-ctl.md"]
+note = "Protocol section. Only spec describing newline-delimited JSON."
+
+[[case]]
+set = "B"
+project = "cassette-tui"
+field = "specs"
+form = "keywords"
+query = "themes look dull without truecolor"
+answers = ["2026-11-28-themes-and-color-modes.md"]
+note = "Color depth section: nearest xterm cube or grey ramp entry by squared RGB distance. The renderer spec defers rich themes to this one."
+
+[[case]]
+set = "B"
+project = "cassette-tui"
+field = "specs"
+form = "keywords"
+query = "one big flac image split into tracks"
+answers = ["2026-11-10-cue-sheet-support.md"]
+note = "Design, time conversion. Only spec naming INDEX 01."
+
+[[case]]
+set = "B"
+project = "cassette-tui"
+field = "specs"
+form = "question"
+query = "What if the kernel limit on file watches is too low?"
+answers = ["2026-05-30-library-watcher.md"]
+note = "Running out of watches section. The themes spec only says its own reload falls back if the library watcher used them up."
+
+[[case]]
+set = "B"
+project = "cassette-tui"
+field = "specs"
+form = "question"
+query = "How do I even out loudness between albums?"
+answers = ["2026-07-01-replaygain-volume-normalization.md"]
+note = "Design section: album fallback and the peak limit. Only spec on ReplayGain modes."
+
+[[case]]
+set = "B"
+project = "cassette-tui"
+field = "specs"
+form = "question"
+query = "How are smart playlists defined by queries?"
+answers = []
+note = "Both playlist specs list smart playlists as a non-goal or later spec; none defines them."
+
+[[case]]
+set = "B"
+project = "cassette-tui"
+field = "specs"
+form = "keywords"
+query = "keyboard shortcut help overlay"
+answers = []
+note = "The renderer spec covers the keymap and [keys] overrides but no help screen or overlay."
+
+[[case]]
+set = "B"
+project = "cassette-tui"
+field = "specs"
+form = "keywords"
+query = "podcast episode resume position"
+answers = []
+note = "No spec mentions podcasts; resume_state in the SQLite spec is the play queue position, not episodes."
+
+# cassette-tui, set C
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "learnings"
+form = "identifier"
+query = "playback.buffer_frames"
+answers = ["decoder-ring-buffer-defaults-to-4096-frames-1024-underruns-on-hi-res.md", "tapeloop-ring-buffer-capacity-must-be-a-power-of-two-buffer-frames-is.md"]
+note = "The default and the power-of-two rounding. The unknown-config page names only a misspelling of the key."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "logs"
+form = "identifier"
+query = "cassette --no-resume"
+answers = ["2026-11-03-08-15.md"]
+note = "Last paragraph of the summary. Only log naming the flag."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "logs"
+form = "identifier"
+query = "fs.inotify.max_user_watches"
+answers = ["2026-06-03-11-20.md"]
+note = "The ENOSPC investigation. Only log naming the sysctl."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "specs"
+form = "identifier"
+query = "BoundaryPlayed"
+answers = ["2026-04-28-gapless-playback.md"]
+note = "Boundary reporting section and tests. Only spec naming the event."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "specs"
+form = "identifier"
+query = "cue_match_stem"
+answers = ["2026-11-10-cue-sheet-support.md"]
+note = "Design, missing-file paragraph. Only spec naming the key."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "learnings"
+form = "identifier"
+query = "playback.crossfade_curve"
+answers = []
+note = "No such key. The crossfade page names only playback.crossfade_ms."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "specs"
+form = "identifier"
+query = "library.exclude_globs"
+answers = []
+note = "No such key; the watcher spec's config table has no exclude setting."
+
+# cassette-tui, set D
+
+[[case]]
+set = "D"
+project = "cassette-tui"
+field = "logs"
+form = "question"
+query = "What happens if the audio interface is unplugged mid-song?"
+answers = ["2026-01-12-09-14.md"]
+note = "Past byte 8192: the watchdog pauses and does not fall back to the default device. No other log mentions a lost device."
+
+[[case]]
+set = "D"
+project = "cassette-tui"
+field = "logs"
+form = "identifier"
+query = "gapless: next track not ready"
+answers = ["2026-05-06-19-30.md"]
+note = "Past byte 8192, in the 01:12 config entry. No other log has this line."
+
+[[case]]
+set = "D"
+project = "cassette-tui"
+field = "specs"
+form = "keywords"
+query = "pick up edited settings while music keeps playing"
+answers = ["2026-11-28-themes-and-color-modes.md"]
+note = "Body after the rollout plan list: playback changes that need a new stream. No other spec mentions reload."
+
+[[case]]
+set = "D"
+project = "cassette-tui"
+field = "specs"
+form = "keywords"
+query = "library.db vacuum schedule"
+answers = []
+note = "The SQLite spec covers WAL checkpoints and backups but never VACUUM."
+
+[[case]]
+set = "D"
+project = "cassette-tui"
+field = "logs"
+form = "identifier"
+query = "CASSETTE_LOG_FORMAT"
+answers = []
+note = "No such variable; no page in the project names it."
+
+# relay-jobs, set A
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "learnings"
+form = "keywords"
+query = "handler error marked final still retried"
+answers = ["relayjobs-permanent-only-skips-retries-if-wrapped-with-w-never-v.md"]
+note = "Whole page: a %v wrap hides the Permanent marker. No other learning mentions Permanent."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "learnings"
+form = "keywords"
+query = "two leaders when connecting through a connection pooler"
+answers = ["leader-election-breaks-behind-pgbouncer-transaction-pooling-use.md"]
+note = "Whole page. The listen-connection page mentions PgBouncer for LISTEN, not the advisory lock."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "learnings"
+form = "question"
+query = "Where did my dead job go from the admin list?"
+answers = ["succeeded-jobs-are-kept-72-hours-and-dead-jobs-30-days.md"]
+note = "retention.dead_ttl 720h. Only learning naming the dead-job retention."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "learnings"
+form = "keywords"
+query = "billing job duplicated the night clocks changed"
+answers = ["on-a-dst-fall-back-night-a-schedule-in-the-repeated-hour-runs-once-on.md"]
+note = "Whole page. The spring-forward page covers the skipped hour, not a double run."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "learnings"
+form = "question"
+query = "Why were jobs reclaimed early from a VM with clock skew?"
+answers = ["lease-expiry-is-computed-from-the-database-clock-never-the-worker-s.md"]
+note = "Whole page: a fast worker clock. Other clock mentions are DST pages."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "learnings"
+form = "question"
+query = "Can the wakeup signal carry the whole job?"
+answers = ["notify-carries-only-the-queue-name-never-job-data.md"]
+note = "Whole page. Other payload pages are about enqueue size and stdin."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "learnings"
+form = "question"
+query = "Why does startup fail on the permissions of a mounted secret?"
+answers = ["the-admin-api-token-file-must-be-mode-0600-or-rjsched-exits-at-start.md"]
+note = "Whole page. Only learning on the token file."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "learnings"
+form = "question"
+query = "How many jobs does one worker replica run at once by default?"
+answers = []
+note = "workers.concurrency appears only in specs and logs; no learning states it."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "learnings"
+form = "keywords"
+query = "job payload encryption at rest"
+answers = []
+note = "No page in the project mentions encryption."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "learnings"
+form = "question"
+query = "Can an operator cancel a job that is already running?"
+answers = []
+note = "The admin API spec answers (409); learnings mention cancel only for lease loss, shutdown, and retention."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "logs"
+form = "question"
+query = "Why did a flood of jobs run after the scheduler outage?"
+answers = ["2026-07-02-08-30.md"]
+note = "The week-without-a-leader incident. Only log naming catch_up."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "logs"
+form = "keywords"
+query = "daily job ran once and then never again"
+answers = ["2026-06-10-15-45.md"]
+note = "The unique_key index covered succeeded jobs. Only log naming the nightly report."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "logs"
+form = "keywords"
+query = "throttle outgoing webhook calls cluster wide"
+answers = ["2026-11-18-13-05.md"]
+note = "The rejected in-process bucket. Only log naming a token bucket."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "logs"
+form = "question"
+query = "Why did every pod restart in a loop while Postgres was down?"
+answers = ["2026-05-14-10-00.md"]
+note = "The healthz and readyz split. Other failover mentions are about the leader lock and listener connections."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "logs"
+form = "keywords"
+query = "Postgres pg_upgrade major version downtime"
+answers = []
+note = "No log mentions a Postgres version upgrade."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "logs"
+form = "question"
+query = "How are job dependency cycles detected?"
+answers = []
+note = "The 2026-12-03 log covers the dependency draft but never cycles."
+
+[[case]]
+set = "A"
+project = "relay-jobs"
+field = "logs"
+form = "question"
+query = "Why does rjctl jobs retry time out on large batches?"
+answers = []
+note = "No log mentions rjctl jobs retry; batching rules are only in the admin API spec."
+
+# relay-jobs, set B
+
+[[case]]
+set = "B"
+project = "relay-jobs"
+field = "specs"
+form = "keywords"
+query = "retries after an outage all fail at the same moment"
+answers = ["2026-04-14-retry-and-backoff-policy.md"]
+note = "Jitter section and the replay test. Only spec naming jitter."
+
+[[case]]
+set = "B"
+project = "relay-jobs"
+field = "specs"
+form = "question"
+query = "Why are deep pages slow when listing jobs?"
+answers = ["2026-05-11-http-admin-api.md"]
+note = "Paging section. Only spec with next_cursor."
+
+[[case]]
+set = "B"
+project = "relay-jobs"
+field = "specs"
+form = "keywords"
+query = "standard alert rules to install"
+answers = ["2026-07-20-metrics-and-alerts.md"]
+note = "Design, alert list. The retry and advisory lock specs each name one alert in passing, not a rule set."
+
+[[case]]
+set = "B"
+project = "relay-jobs"
+field = "specs"
+form = "question"
+query = "How do I avoid enqueueing the same work twice?"
+answers = ["2026-06-01-unique-jobs.md"]
+note = "Design section. Only spec naming unique_key."
+
+[[case]]
+set = "B"
+project = "relay-jobs"
+field = "specs"
+form = "question"
+query = "Why did two schedulers both think they were in charge?"
+answers = ["2026-01-20-leader-election-with-a-lease-row.md", "2026-03-09-leader-election-with-an-advisory-lock.md"]
+note = "The lease-row spec's Superseded section and the advisory-lock spec's Background."
+
+[[case]]
+set = "B"
+project = "relay-jobs"
+field = "specs"
+form = "question"
+query = "How are jobs sharded across several Postgres databases?"
+answers = []
+note = "No spec mentions sharding or more than one database."
+
+[[case]]
+set = "B"
+project = "relay-jobs"
+field = "specs"
+form = "keywords"
+query = "dead jobs archive to object storage"
+answers = []
+note = "Retention deletes dead jobs; no spec archives them. Object storage appears only in a payload learning."
+
+[[case]]
+set = "B"
+project = "relay-jobs"
+field = "specs"
+form = "question"
+query = "How do operators sign in to the admin API with SSO?"
+answers = []
+note = "The admin API uses one bearer token; mTLS is the only alternative considered."
+
+# relay-jobs, set C
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "learnings"
+form = "identifier"
+query = "election.direct_dsn"
+answers = ["leader-election-breaks-behind-pgbouncer-transaction-pooling-use.md"]
+note = "Only learning naming the key."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "learnings"
+form = "identifier"
+query = "ErrLeaseLost"
+answers = ["a-worker-cancels-the-job-s-context-after-two-failed-heartbeats-in-a-row.md"]
+note = "Only learning naming the error."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "logs"
+form = "identifier"
+query = "relay_job_edges"
+answers = ["2026-12-03-10-20.md"]
+note = "The dependencies planning log. Only log naming the table."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "logs"
+form = "identifier"
+query = "terminationGracePeriodSeconds"
+answers = ["2026-10-14-14-25.md"]
+note = "The shutdown rework. Only log naming it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "specs"
+form = "identifier"
+query = "relayjobs.ErrJobTimeout"
+answers = ["2026-04-14-retry-and-backoff-policy.md"]
+note = "Timeouts section. Only spec naming it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "specs"
+form = "identifier"
+query = "retry.max_jitter"
+answers = []
+note = "No such key; retry.jitter takes full or none."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "learnings"
+form = "identifier"
+query = "workers.concurrency"
+answers = []
+note = "The key exists in specs and logs only; no learning names it."
+
+# relay-jobs, set D
+
+[[case]]
+set = "D"
+project = "relay-jobs"
+field = "logs"
+form = "identifier"
+query = "no handler registered for kind"
+answers = ["2026-01-08-10-12.md"]
+note = "Past byte 8192, in the 17:55 entry. No other log has this error."
+
+[[case]]
+set = "D"
+project = "relay-jobs"
+field = "logs"
+form = "keywords"
+query = "notification coalescing load test results"
+answers = ["2026-08-12-17-10.md"]
+note = "Past byte 8192: 1.8 seconds in the coalescing load test. No other log has it."
+
+[[case]]
+set = "D"
+project = "relay-jobs"
+field = "specs"
+form = "keywords"
+query = "admin requests competing with workers for connections"
+answers = ["2026-05-11-http-admin-api.md"]
+note = "Body paragraph on admin.max_conns default 4. The queue spec's max_conns is the main pool."
+
+[[case]]
+set = "D"
+project = "relay-jobs"
+field = "specs"
+form = "question"
+query = "Can browser tools call the admin API across origins?"
+answers = []
+note = "No spec mentions CORS or browser origins."
+
+[[case]]
+set = "D"
+project = "relay-jobs"
+field = "logs"
+form = "identifier"
+query = "relay_jobs_archive"
+answers = []
+note = "No such table; no page in the project names it."
+
+# parley-chat, set A
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "learnings"
+form = "keywords"
+query = "message length limit with emoji"
+answers = ["messages-max-body-chars-counts-grapheme-clusters-not-bytes-or-code.md"]
+note = "Whole page: the limit counts grapheme clusters. Only learning naming graphemes."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "learnings"
+form = "question"
+query = "Why was my client disconnected for sending too fast?"
+answers = ["close-code-4008-means-the-socket-hit-the-frame-rate-limit-three-times.md"]
+note = "Whole page. The typing page notes a client can get 4008 while typing but not the strike rule."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "learnings"
+form = "keywords"
+query = "new tab connection refused with many devices"
+answers = ["a-user-may-hold-8-sockets-at-once-and-the-ninth-connect-is-refused-with.md"]
+note = "Whole page. Only learning on the per-user connection limit."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "learnings"
+form = "keywords"
+query = "banned words slipping through moderation"
+answers = ["moderation-folds-text-with-nfkc-strips-zero-width-characters-and-maps.md"]
+note = "Whole page. The word-list reload page does not cover bypasses."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "learnings"
+form = "keywords"
+query = "duplicate key errors during a cutover"
+answers = ["two-clusters-writing-to-one-database-need-distinct-server-node-id.md"]
+note = "Whole page. The ringmoss id pages explain the id layout, not the collision."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "learnings"
+form = "keywords"
+query = "idle websockets cut after a minute behind the cloud proxy"
+answers = ["the-load-balancer-idle-timeout-must-be-longer-than-socket-heartbeat.md"]
+note = "Whole page. The ping page covers the server's own idle timeout; the ticket page mentions load balancer access logs."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "learnings"
+form = "question"
+query = "How late can I fix a typo in a sent message?"
+answers = ["messages-can-be-edited-for-messages-edit-window-s-and-a-delete-leaves-a.md"]
+note = "900 seconds. Other edit mentions are word-list edits and resume replays."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "learnings"
+form = "question"
+query = "How are push notification device tokens refreshed?"
+answers = []
+note = "Push exists only as a draft spec; no learning mentions push or device tokens."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "learnings"
+form = "keywords"
+query = "thread reply count"
+answers = []
+note = "Threads exist only as a draft spec and a planning log; no learning mentions threads."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "learnings"
+form = "question"
+query = "Can a moderator pin a message in a room?"
+answers = []
+note = "No page in the project mentions pinning; moderation covers holds, bans, and mutes."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "logs"
+form = "question"
+query = "Why were chats lost when a pod ran out of memory?"
+answers = ["2026-03-16-08-50.md"]
+note = "The parley-4 incident. Only log mentioning OOM."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "logs"
+form = "question"
+query = "Why did new pods not find each other at startup?"
+answers = ["2026-01-23-10-00.md"]
+note = "The headless service did not publish unready pods. Only log on cluster formation."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "logs"
+form = "keywords"
+query = "huge room lagging between nodes"
+answers = ["2026-07-16-08-30.md"]
+note = "The 20,000-member room fix. The handoff log mentions the +zdbbl buffer size only in passing."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "logs"
+form = "keywords"
+query = "catch up on chat after the wifi drops"
+answers = ["2026-08-06-10-00.md"]
+note = "The session resume log: replay of missed messages on rejoin. Only log naming resume_from or resync_required."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "logs"
+form = "keywords"
+query = "end-to-end encryption key exchange"
+answers = []
+note = "No log mentions encryption; the gateway spec lists it as a non-goal."
+
+[[case]]
+set = "A"
+project = "parley-chat"
+field = "logs"
+form = "keywords"
+query = "export chat history for a compliance archive"
+answers = []
+note = "No log mentions exporting history or compliance; retention only drops partitions."
+
+# parley-chat, set B
+
+[[case]]
+set = "B"
+project = "parley-chat"
+field = "specs"
+form = "keywords"
+query = "read by avatars missing in bigger rooms"
+answers = ["2026-04-22-delivery-and-read-receipts.md"]
+note = "Read section: about as many avatars as fit on a phone. Only spec on read receipts."
+
+[[case]]
+set = "B"
+project = "parley-chat"
+field = "specs"
+form = "keywords"
+query = "rotate the secret that signs socket logins"
+answers = ["2026-01-07-websocket-gateway-and-frame-protocol.md"]
+note = "Tickets section. Only spec naming PARLEY_TICKET_KEY."
+
+[[case]]
+set = "B"
+project = "parley-chat"
+field = "specs"
+form = "question"
+query = "How long before an offline member's phone is notified?"
+answers = ["2026-11-24-push-notifications-for-offline-members.md"]
+note = "Trigger section: push.delay_ms 30000. Only spec on push."
+
+[[case]]
+set = "B"
+project = "parley-chat"
+field = "specs"
+form = "keywords"
+query = "broadcast cost in rooms with thousands of members"
+answers = ["2026-07-14-fan-out-for-large-rooms.md"]
+note = "Relays section. The push spec names fanout.relay_threshold only in an open question."
+
+[[case]]
+set = "B"
+project = "parley-chat"
+field = "specs"
+form = "keywords"
+query = "acknowledged messages lost on crash design change"
+answers = ["2026-02-04-message-store-with-a-write-behind-buffer.md", "2026-03-18-acknowledge-sends-after-commit.md"]
+note = "The write-behind spec's Superseded section and the ack-after-commit spec's Background."
+
+[[case]]
+set = "B"
+project = "parley-chat"
+field = "specs"
+form = "question"
+query = "How are room invitations created and accepted?"
+answers = []
+note = "No spec mentions invitations."
+
+[[case]]
+set = "B"
+project = "parley-chat"
+field = "specs"
+form = "keywords"
+query = "message search full-text index"
+answers = []
+note = "The write-behind spec lists full-text search as a non-goal; no spec designs it."
+
+[[case]]
+set = "B"
+project = "parley-chat"
+field = "specs"
+form = "question"
+query = "How does a user block another user from sending them direct messages?"
+answers = []
+note = "Specs cover room bans and mutes by moderators only; no user-level blocking."
+
+# parley-chat, set C
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "learnings"
+form = "identifier"
+query = "parley_send_nonces"
+answers = ["a-repeated-nonce-within-messages-dedupe-window-s-returns-the-original.md"]
+note = "Only learning naming the ETS table."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "learnings"
+form = "identifier"
+query = "socket.ticket_max_age_s"
+answers = ["connect-tickets-expire-after-socket-ticket-max-age-s-and-each-one-opens.md"]
+note = "Only learning naming the key."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "logs"
+form = "identifier"
+query = "server.node_id_offset"
+answers = ["2026-10-22-13-00.md"]
+note = "The blue-green cutover log. Only log naming the key."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "specs"
+form = "identifier"
+query = "Parley.Push.Scheduler"
+answers = ["2026-11-24-push-notifications-for-offline-members.md"]
+note = "Trigger section. Only spec naming the module."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "specs"
+form = "identifier"
+query = "receipts.delivered_max_members"
+answers = []
+note = "No such key; only receipts.read_receipts_max_members exists, and delivery has no size limit."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "logs"
+form = "identifier"
+query = "Parley.Thread.Server"
+answers = []
+note = "No such module; the threads planning log names none."
+
+# parley-chat, set D
+
+[[case]]
+set = "D"
+project = "parley-chat"
+field = "logs"
+form = "keywords"
+query = "rules for writing new filter list entries"
+answers = ["2026-06-11-09-40.md"]
+note = "Past byte 8192, the 2026-06-19 entry agreed with the trust team. No other log has it."
+
+[[case]]
+set = "D"
+project = "parley-chat"
+field = "logs"
+form = "identifier"
+query = "ParleyHandoffSlow"
+answers = ["2026-09-10-09-00.md"]
+note = "Past byte 8192, the 2026-09-15 16:40 entry. No other log names the alert."
+
+[[case]]
+set = "D"
+project = "parley-chat"
+field = "specs"
+form = "keywords"
+query = "per-connection memory with websocket compression"
+answers = ["2026-01-07-websocket-gateway-and-frame-protocol.md"]
+note = "Body of the compression subsection: a 300 KB zlib context per socket. No other spec mentions deflate."
+
+[[case]]
+set = "D"
+project = "parley-chat"
+field = "specs"
+form = "question"
+query = "How are emoji reactions on a message stored?"
+answers = []
+note = "The rate limit spec says reactions do not count against send buckets; no spec stores them."
+
+[[case]]
+set = "D"
+project = "parley-chat"
+field = "logs"
+form = "identifier"
+query = "parley_push_sent_total"
+answers = []
+note = "No such metric; push is a draft and no page in the project names it."
+
+# fieldnote-android, set A
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "learnings"
+form = "keywords"
+query = "offline map area too big to download"
+answers = ["a-tile-pack-covering-more-than-map-pack-max-tiles-60000-tiles-is.md"]
+note = "Whole page: the region picker blocks a request above 60000 tiles. The storage and cache pages cover space, not area."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "learnings"
+form = "question"
+query = "Why are my photos missing their location?"
+answers = ["a-photo-is-gps-tagged-only-from-a-fix-younger-than-30-seconds-and.md"]
+note = "Whole page: a fix older than 30 s or worse than 25 m leaves the photo untagged. The photoglean page only says where a tag comes from."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "learnings"
+form = "question"
+query = "Why do people get logged out at random?"
+answers = ["refresh-tokens-rotate-on-every-use-so-token-refresh-runs-behind-one.md"]
+note = "Whole page: two workers reusing a rotating refresh token revoked the session. The offline grace page locks capture, it never signs out."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "learnings"
+form = "keywords"
+query = "photos never finish uploading at one contractor's office"
+answers = ["media-uploads-are-sent-in-512-kib-chunks-because-one-customer-s-proxy.md"]
+note = "Body: the contractor's proxy answers 413 above 1 MiB. The tile pack page mentions a contractor only for map size."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "learnings"
+form = "keywords"
+query = "camera app returns no picture"
+answers = ["some-camera-apps-return-no-data-intent-so-photo-capture-always-passes-a.md"]
+note = "Whole page. No other learning covers the camera result intent."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "learnings"
+form = "question"
+query = "Why is the map blurry when I zoom in close?"
+answers = ["above-zoom-17-the-map-overzooms-level-17-tiles-instead-of-requesting.md"]
+note = "Whole page: zoom 18 and 19 scale up level 17 tiles. No other learning mentions blurry imagery."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "learnings"
+form = "keywords"
+query = "huge generated form crashes on open"
+answers = ["skip-logic-expressions-may-nest-at-most-32-levels-set-by-forms-max.md"]
+note = "Body: deep nesting overflowed the main thread's stack. The unknown widget page rejects a form, it does not crash."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "learnings"
+form = "keywords"
+query = "draw arrows on site photos before submitting"
+answers = []
+note = "Annotating photos is a non-goal of the photo spec; no learning covers it."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "learnings"
+form = "question"
+query = "Can the app ask for a PIN before it opens?"
+answers = []
+note = "The sign-in spec lists an app PIN as a non-goal; no learning covers an app lock."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "learnings"
+form = "keywords"
+query = "pair a bluetooth gps receiver for better accuracy"
+answers = []
+note = "Learnings cover phone fixes and their accuracy limits; none mentions an external receiver."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "logs"
+form = "question"
+query = "Why were a crew's edits on site records reverted after syncing?"
+answers = ["2026-03-19-08-20.md"]
+note = "Whole log: a phone's clock reset to 2025 lost every last-write-wins comparison. The 2026-04-09 log names the March incident only in passing."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "logs"
+form = "keywords"
+query = "offline map install fails, phone storage full"
+answers = ["2026-05-07-10-00.md"]
+note = "Body: an install ran out of space building its index, hence the 1.5x plus 500 MB check. The 2026-01-12 disk-full error is from autosave."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "logs"
+form = "question"
+query = "Why does background sync run hours late overnight?"
+answers = ["2026-06-11-09-00.md"]
+note = "Body: Doze and the rare standby bucket delayed runs. The 2026-10-07 overnight mention is the purge worker."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "logs"
+form = "keywords"
+query = "jagged plot outline when walking under trees"
+answers = ["2026-11-11-10-30.md"]
+note = "Whole log: raw 1 Hz fixes under canopy made spiky polygons. The 2026-03-05 canopy mention is about photo fixes."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "logs"
+form = "keywords"
+query = "scan a qr code to pick the site"
+answers = []
+note = "No log mentions QR codes or scanning."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "logs"
+form = "question"
+query = "Do form fields work with TalkBack?"
+answers = []
+note = "No log mentions TalkBack or accessibility."
+
+[[case]]
+set = "A"
+project = "fieldnote-android"
+field = "logs"
+form = "keywords"
+query = "kiosk mode on shared crew tablets"
+answers = []
+note = "No log mentions kiosk mode; the one tablet in 2026-03-19 is about clock drift."
+
+# fieldnote-android, set B
+
+[[case]]
+set = "B"
+project = "fieldnote-android"
+field = "specs"
+form = "question"
+query = "What happens when two crew members edit the same record?"
+answers = ["2026-04-06-field-level-merge-with-hybrid-logical-clocks.md", "2026-02-16-record-level-sync-with-last-write-wins.md"]
+note = "The merge spec keeps both edits field by field; the superseded record-level spec lets the newest updated_at win."
+
+[[case]]
+set = "B"
+project = "fieldnote-android"
+field = "specs"
+form = "keywords"
+query = "keep surveyors working when their login expires in the field"
+answers = ["2026-08-10-offline-sign-in-and-token-refresh.md"]
+note = "Offline grace section: 14 days of capture after expiry. Other specs mention expiry only for uploads and cursors."
+
+[[case]]
+set = "B"
+project = "fieldnote-android"
+field = "specs"
+form = "keywords"
+query = "photo uploads restart from zero after losing signal"
+answers = ["2026-07-08-resumable-media-uploads.md", "2026-03-02-photo-attachments-with-gps-tags.md"]
+note = "The resumable spec fixes it with chunks; the photo spec's upload section sends each photo in one request, retried whole."
+
+[[case]]
+set = "B"
+project = "fieldnote-android"
+field = "specs"
+form = "question"
+query = "Will old finished records disappear from the phone?"
+answers = ["2026-10-05-on-device-data-retention.md"]
+note = "Purge worker section: records synced over 90 days ago are removed. No other spec purges records."
+
+[[case]]
+set = "B"
+project = "fieldnote-android"
+field = "specs"
+form = "keywords"
+query = "smaller downloads when an offline map gets refreshed"
+answers = ["2026-12-01-tile-pack-delta-updates.md"]
+note = "Whole draft. The tile pack spec only says an update downloads the new revision in full."
+
+[[case]]
+set = "B"
+project = "fieldnote-android"
+field = "specs"
+form = "question"
+query = "What happens to a half-filled form when the office publishes a new version?"
+answers = ["2026-09-07-schema-version-upgrades-for-drafts.md", "2026-01-26-downloaded-form-schemas.md"]
+note = "The upgrades spec upgrades drafts on open; the earlier schema spec keeps an open draft on its own version."
+
+[[case]]
+set = "B"
+project = "fieldnote-android"
+field = "specs"
+form = "keywords"
+query = "export survey records as a shapefile"
+answers = []
+note = "The polygon spec stores GeoJSON values; no spec exports records to GIS formats."
+
+[[case]]
+set = "B"
+project = "fieldnote-android"
+field = "specs"
+form = "keywords"
+query = "dark theme for reading in bright sun"
+answers = []
+note = "No spec mentions themes or contrast."
+
+[[case]]
+set = "B"
+project = "fieldnote-android"
+field = "specs"
+form = "question"
+query = "Can forms be translated into Spanish for some crews?"
+answers = []
+note = "No spec mentions translation or locales."
+
+# fieldnote-android, set C
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "learnings"
+form = "identifier"
+query = "KnotclockSkewException"
+answers = ["knotclock-refuses-a-remote-timestamp-more-than-300-seconds-ahead-of-the.md"]
+note = "Body. No other learning names the exception."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "learnings"
+form = "identifier"
+query = "sync.max_retry_backoff_s"
+answers = []
+note = "No such key; no page in the project names it."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "logs"
+form = "identifier"
+query = "chunk_checksum_mismatch"
+answers = ["2026-07-08-11-20.md"]
+note = "The chunked upload log. No other log has this error."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "logs"
+form = "identifier"
+query = "BUILD_EPOCH_MS"
+answers = ["2026-03-19-08-20.md"]
+note = "The clock floor entry and its commit. No other page names it."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "specs"
+form = "identifier"
+query = "X-Fieldnote-Sha256"
+answers = ["2026-03-02-photo-attachments-with-gps-tags.md"]
+note = "Upload section. The resumable spec uses a per-chunk CRC32C header instead."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "specs"
+form = "identifier"
+query = "sync.stale_banner_hours"
+answers = ["2026-06-08-background-sync-scheduling.md"]
+note = "Stale banner section. No other spec names the key."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "specs"
+form = "identifier"
+query = "FormquarryTimeoutException"
+answers = []
+note = "No such exception; specs name only FormquarryParseException."
+
+# fieldnote-android, set D
+
+[[case]]
+set = "D"
+project = "fieldnote-android"
+field = "logs"
+form = "identifier"
+query = "fieldnote.minifiedTests is only allowed for the staging flavor"
+answers = ["2026-01-12-09-30.md"]
+note = "Past byte 8192, in the minified smoke test paragraph. No other log has this message."
+
+[[case]]
+set = "D"
+project = "fieldnote-android"
+field = "logs"
+form = "question"
+query = "How many form version pairs do the upgrade tests run through?"
+answers = ["2026-09-09-09-15.md"]
+note = "Past byte 8192, the 17:20 test fixtures entry: 18 schema pairs. No other log describes the test table."
+
+[[case]]
+set = "D"
+project = "fieldnote-android"
+field = "logs"
+form = "keywords"
+query = "clock guard breaks sync tests that rewind the server time"
+answers = ["2026-03-19-08-20.md"]
+note = "Past byte 8192: a test-only flag turns off the floors. Other logs use the fake server without the clock guard."
+
+[[case]]
+set = "D"
+project = "fieldnote-android"
+field = "specs"
+form = "question"
+query = "Where does the map show the imagery provider's credit?"
+answers = ["2026-05-04-offline-map-tile-packs.md"]
+note = "Body of a design subsection: the string is drawn in the bottom corner. No other spec mentions the provider's terms."
+
+[[case]]
+set = "D"
+project = "fieldnote-android"
+field = "logs"
+form = "identifier"
+query = "FIELDNOTE_FORCE_SYNC"
+answers = []
+note = "No such variable; no page in the project names it."
+
+# sluice-etl, set A
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "learnings"
+form = "keywords"
+query = "nightly load hangs while someone has a report open"
+answers = ["load-sessions-set-lock-timeout-to-5-seconds-and-retry-a-batch-three.md"]
+note = "Whole page: lock_timeout and retries. The batch page is about locks the load holds, not ones it waits on."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "learnings"
+form = "question"
+query = "Why weren't the vendor's re-sent old files loaded twice?"
+answers = ["a-file-whose-sha256-matches-one-already-in-sluice-meta-ingested-files.md", "row-dedupe-compares-against-warehouse-rows-from-the-last-dedupe-window.md"]
+note = "The manifest page explains the hash skip; the dedupe window page ends saying the re-upload was caught by the file hash."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "learnings"
+form = "keywords"
+query = "manual run refuses to start while the nightly is going"
+answers = ["a-second-sluice-run-of-the-same-dag-exits-with-code-3-while-the-first.md"]
+note = "Whole page. The stale run page covers a run left by a killed pod, not a live one."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "learnings"
+form = "question"
+query = "Why did the reporting role lose access to a dimension table?"
+answers = ["swap-loads-reapply-load-grants-because-a-newly-built-table-has-no-grants.md"]
+note = "Whole page. The dependent views page covers views, not privileges."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "learnings"
+form = "keywords"
+query = "dash characters in the stock file break the import"
+answers = ["vendor-inventory-files-are-cp1252-and-reading-them-as-utf-8-fails-at.md"]
+note = "Whole page: en dashes in Windows-1252 text. No other learning covers encodings."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "learnings"
+form = "keywords"
+query = "vendor holiday makes the load fail its quality check"
+answers = ["dates-listed-in-quality-calendar-toml-suspend-the-row-count-check-for.md"]
+note = "Whole page. The median page explains the baseline but not holidays."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "learnings"
+form = "keywords"
+query = "ingest pod dies reading a giant vendor export"
+answers = ["ingest-reads-files-in-chunks-of-ingest-chunk-rows-to-keep-worker-memory.md"]
+note = "Whole page: the OOM at 4 GiB and 100000 row chunks. The in-file dedupe page is about key storage, not the kill."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "learnings"
+form = "keywords"
+query = "email the vendor automatically when their file is rejected"
+answers = []
+note = "Rejected files are held for a resend; no learning notifies a vendor."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "learnings"
+form = "question"
+query = "How do we rotate the warehouse loader password?"
+answers = []
+note = "Only SFTP host key rotation is covered; no learning mentions a database password."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "learnings"
+form = "keywords"
+query = "track product attribute changes over time"
+answers = []
+note = "No learning covers dimension history; swap and replace overwrite dimensions."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "logs"
+form = "question"
+query = "Why was the nightly orders pull so slow the day after a test reload?"
+answers = ["2026-07-07-16-40.md"]
+note = "Whole log: the trial backfill wrote the live watermark. No other log mentions the 9 hour pull."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "logs"
+form = "keywords"
+query = "some partner orders never show up in the warehouse"
+answers = ["2026-02-26-09-00.md"]
+note = "Whole log: late-visible orders skipped by run-start watermarks. The 2026-01-07 log loaded orders twice, not too few."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "logs"
+form = "keywords"
+query = "prices feed stopped connecting after the vendor moved servers"
+answers = ["2026-09-15-14-10.md"]
+note = "Whole log: the pinned host key changed. The 2026-04-14 server move re-sent files but still connected."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "logs"
+form = "question"
+query = "Why are inventory numbers a day off for early-morning snapshots?"
+answers = ["2026-08-19-09-30.md"]
+note = "Whole log: Berlin local time without an offset. The 2026-10-26 log checks the clock change and a bucket overwrite."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "logs"
+form = "question"
+query = "When did the orders API start requiring OAuth?"
+answers = []
+note = "The 2026-02-11 log covers the API's paging and rate limit; no log mentions OAuth or a change of authentication."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "logs"
+form = "keywords"
+query = "convert foreign currency prices with daily exchange rates"
+answers = []
+note = "The prices contract has a currency column; no log converts currencies."
+
+[[case]]
+set = "A"
+project = "sluice-etl"
+field = "logs"
+form = "keywords"
+query = "row-level security so analysts see only their region"
+answers = []
+note = "No log mentions row-level security; grants are per table."
+
+# sluice-etl, set B
+
+[[case]]
+set = "B"
+project = "sluice-etl"
+field = "specs"
+form = "keywords"
+query = "a few orders updated just before the nightly run never reach the warehouse"
+answers = ["2026-03-02-incremental-loads-with-source-watermarks-and-overlap.md", "2026-02-09-incremental-loads-with-run-start-watermarks.md"]
+note = "The source watermarks spec adds the overlap; the superseded spec's last section explains the late visibility."
+
+[[case]]
+set = "B"
+project = "sluice-etl"
+field = "specs"
+form = "keywords"
+query = "reload last quarter of orders without disturbing the nightly run"
+answers = ["2026-07-13-backfills.md", "2026-03-02-incremental-loads-with-source-watermarks-and-overlap.md"]
+note = "The backfills spec is the full answer; the watermarks spec's namespace section keeps a backfill off the live watermark."
+
+[[case]]
+set = "B"
+project = "sluice-etl"
+field = "specs"
+form = "question"
+query = "What happens when a vendor adds a new column to their file?"
+answers = ["2026-11-11-schema-drift-handling.md", "2026-03-16-schema-contracts-and-quarantine.md"]
+note = "The contracts spec rejects unknown columns by default; the drift draft proposes capturing them."
+
+[[case]]
+set = "B"
+project = "sluice-etl"
+field = "specs"
+form = "question"
+query = "How do we keep dashboards from showing wrong numbers after a bad load?"
+answers = ["2026-06-08-data-quality-checks.md"]
+note = "Publish section: a blocking check skips the view refresh. No other spec gates publish."
+
+[[case]]
+set = "B"
+project = "sluice-etl"
+field = "specs"
+form = "keywords"
+query = "vendor timestamps without an offset converted to UTC"
+answers = ["2026-08-17-source-time-zones.md"]
+note = "Whole spec: file_tz. No other spec names it."
+
+[[case]]
+set = "B"
+project = "sluice-etl"
+field = "specs"
+form = "keywords"
+query = "how much each nightly run costs in cloud compute"
+answers = []
+note = "Specs mention connection and rate budgets only; no spec tracks compute spend."
+
+[[case]]
+set = "B"
+project = "sluice-etl"
+field = "specs"
+form = "keywords"
+query = "mask personal data columns before loading"
+answers = []
+note = "No spec mentions masking or personal data."
+
+[[case]]
+set = "B"
+project = "sluice-etl"
+field = "specs"
+form = "question"
+query = "Can mart tables be exported as parquet files?"
+answers = []
+note = "No spec mentions parquet or exports."
+
+# sluice-etl, set C
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "learnings"
+form = "identifier"
+query = "dag.stale_after"
+answers = ["a-run-stuck-in-running-after-its-pod-was-killed-is-cleared-with-clear.md"]
+note = "Whole page. No other learning names the key."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "learnings"
+form = "identifier"
+query = "ingest.max_open_files"
+answers = []
+note = "No such key; no page in the project names it."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "logs"
+form = "identifier"
+query = "cursor_expired"
+answers = ["2026-02-11-14-00.md"]
+note = "The orders API log. No other log has this error."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "logs"
+form = "identifier"
+query = "strip_leading_zeros"
+answers = ["2026-04-14-08-45.md"]
+note = "The re-upload review log. No other log names the option."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "specs"
+form = "identifier"
+query = "alerts.webhook_url"
+answers = ["2026-06-08-data-quality-checks.md"]
+note = "Alerts section. No other spec names the key."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "specs"
+form = "identifier"
+query = "backfill.chunk_days"
+answers = ["2026-07-13-backfills.md"]
+note = "Command section. No other spec names the key."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "specs"
+form = "identifier"
+query = "load.max_parallel_batches"
+answers = []
+note = "No such key; the load spec has batch_rows and lock settings only."
+
+# sluice-etl, set D
+
+[[case]]
+set = "D"
+project = "sluice-etl"
+field = "logs"
+form = "question"
+query = "How many logins at once does the prices vendor's server allow?"
+answers = ["2026-01-21-10-30.md"]
+note = "Past byte 8192: 2 concurrent sessions per account, which matters at month-end. No other log states the limit."
+
+[[case]]
+set = "D"
+project = "sluice-etl"
+field = "logs"
+form = "identifier"
+query = "sluice_source_file_bytes"
+answers = ["2026-10-08-08-20.md"]
+note = "Past byte 8192, with the 1500 MB alert. No other log names the gauge."
+
+[[case]]
+set = "D"
+project = "sluice-etl"
+field = "specs"
+form = "keywords"
+query = "debugging yesterday's broken stage, where did its output go"
+answers = ["2026-01-05-stage-dag-runner.md"]
+note = "Body of the last section: finished Jobs are kept 24 hours and logs 30 days in the log store. No other spec covers job retention."
+
+[[case]]
+set = "D"
+project = "sluice-etl"
+field = "specs"
+form = "keywords"
+query = "refresh planner statistics after a big load"
+answers = []
+note = "The load spec mentions autovacuum only for dead rows; no spec covers ANALYZE or statistics."
+
+[[case]]
+set = "D"
+project = "sluice-etl"
+field = "logs"
+form = "identifier"
+query = "sluice_stage_retry_total"
+answers = []
+note = "No such metric; no page in the project names it."
+
+# larder-shop, set A
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "learnings"
+form = "keywords"
+query = "cart total with weird decimal digits"
+answers = ["money-amounts-are-integer-minor-units-and-money-add-throws-on-a-float.md"]
+note = "Whole page: float sums replaced by integer cents. No other learning covers money types."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "learnings"
+form = "keywords"
+query = "chilled cheese order not shipping until next week"
+answers = ["cold-chain-orders-dispatch-only-monday-to-wednesday.md"]
+note = "Whole page. The cutoff page covers the time of day, not weekdays."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "learnings"
+form = "question"
+query = "Why does free delivery still charge me extra for cold items?"
+answers = ["the-free-shipping-threshold-ignores-the-cold-chain-surcharge.md"]
+note = "Whole page. The dispatch days page does not mention the surcharge."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "learnings"
+form = "question"
+query = "Why was everyone signed out after we changed the secret key?"
+answers = ["larder-session-keys-signs-with-the-first-key-and-verifies-with-all-of.md"]
+note = "Body: removing a key at once signs everybody out. The cart cookie page names the keys but not rotation."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "learnings"
+form = "keywords"
+query = "promo code typed in lowercase not accepted"
+answers = ["discount-code-entry-is-case-insensitive-and-limited-to-10-tries-an-hour.md"]
+note = "Whole page. The one-code page covers stacking, not input case."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "learnings"
+form = "keywords"
+query = "storefront crashes when the autoscaler adds instances"
+answers = ["db-pool-max-is-20-per-instance-so-postgres-max-connections-of-200.md"]
+note = "Whole page: the ninth instance hit too many clients. No other learning covers the connection budget."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "learnings"
+form = "keywords"
+query = "product reviews and star ratings"
+answers = []
+note = "Reviews are a catalog spec non-goal; no learning covers them."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "learnings"
+form = "question"
+query = "Can shoppers save items to a wishlist?"
+answers = []
+note = "Wishlists are a cart spec non-goal; no learning covers them."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "learnings"
+form = "keywords"
+query = "gift wrapping option at checkout"
+answers = []
+note = "No learning mentions wrapping; gift boxes appear only for tax."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "logs"
+form = "question"
+query = "Why did two shoppers both get the last unit of a product?"
+answers = ["2026-03-18-15-20.md"]
+note = "Whole log: a read-then-write reservation oversold the last unit. The 2026-11-28 log only reports no oversell on Black Friday."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "logs"
+form = "question"
+query = "Why did a product look sold out while the warehouse still had units?"
+answers = ["2026-11-28-07-45.md"]
+note = "Body: units sat in abandoned checkout holds. The 2026-03-18 log is the opposite problem, an oversell."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "logs"
+form = "keywords"
+query = "order tax totals don't match the bookkeeping figures"
+answers = ["2026-05-13-11-00.md"]
+note = "Whole log: per-line half-even rounding. No other log covers tax rounding."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "logs"
+form = "question"
+query = "Why did a bot's huge basket break checkout?"
+answers = ["2026-02-11-10-30.md"]
+note = "Body: a 600 line cart timed out checkout, hence the 50 line limit. No other log mentions it."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "logs"
+form = "keywords"
+query = "abandoned cart reminder emails"
+answers = []
+note = "Logs purge abandoned carts and release abandoned holds; none sends reminders."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "logs"
+form = "keywords"
+query = "serve product images from a CDN"
+answers = []
+note = "No log mentions a CDN; images come from the shop's own image route."
+
+[[case]]
+set = "A"
+project = "larder-shop"
+field = "logs"
+form = "question"
+query = "Did we add Apple Pay at checkout?"
+answers = []
+note = "No log mentions Apple Pay or wallets; the checkout spec's wallet line is in another field."
+
+# larder-shop, set B
+
+[[case]]
+set = "B"
+project = "larder-shop"
+field = "specs"
+form = "keywords"
+query = "customer charged twice for one order"
+answers = ["2026-02-23-checkout-and-payment-provider.md"]
+note = "Idempotency section and the rejected random key. The subscription draft says renewals never charge twice, not why checkout did."
+
+[[case]]
+set = "B"
+project = "larder-shop"
+field = "specs"
+form = "question"
+query = "How long is an item held for me while I pay?"
+answers = ["2026-03-16-inventory-reservations.md"]
+note = "Reserving section: 15 minutes. The checkout spec's 15 minutes is the reconciliation age."
+
+[[case]]
+set = "B"
+project = "larder-shop"
+field = "specs"
+form = "keywords"
+query = "recurring monthly delivery of a curated food box"
+answers = ["2026-11-23-pantry-box-subscriptions.md"]
+note = "Whole draft. No other spec covers recurring orders."
+
+[[case]]
+set = "B"
+project = "larder-shop"
+field = "specs"
+form = "question"
+query = "Can a shopper in Switzerland pay in their own money?"
+answers = ["2026-12-01-prices-in-more-currencies.md"]
+note = "The draft adds CHF price lists. The catalog and cart specs list more currencies only as a non-goal."
+
+[[case]]
+set = "B"
+project = "larder-shop"
+field = "specs"
+form = "keywords"
+query = "signed-in customer's name shown to other visitors from cache"
+answers = ["2026-04-20-fragment-render-cache.md", "2026-01-19-full-page-render-cache.md"]
+note = "The fragment spec's background and the superseded full-page spec's status section both describe the leak."
+
+[[case]]
+set = "B"
+project = "larder-shop"
+field = "specs"
+form = "keywords"
+query = "loyalty points for repeat customers"
+answers = []
+note = "No spec mentions loyalty or points."
+
+[[case]]
+set = "B"
+project = "larder-shop"
+field = "specs"
+form = "question"
+query = "Do we publish a sitemap for search engines?"
+answers = []
+note = "The search spec sets robots.txt and noindex; no spec mentions a sitemap."
+
+[[case]]
+set = "B"
+project = "larder-shop"
+field = "specs"
+form = "keywords"
+query = "allergen warnings on product pages"
+answers = []
+note = "The pantry-box draft lets subscribers exclude allergens from a box, and search has a gluten-free tag; no spec shows allergen warnings on product pages."
+
+# larder-shop, set C
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "learnings"
+form = "identifier"
+query = "SKU_LOCKED"
+answers = ["variant-skus-are-lrd-handle-option-codes-and-lock-after-the-first-order.md"]
+note = "Whole page. No other learning names the error."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "learnings"
+form = "identifier"
+query = "TAX_REGION_UNKNOWN"
+answers = ["shipping-is-taxed-only-in-regions-with-tax-shipping-true-in-tax-regions.md"]
+note = "Summary and body. No other learning names the error."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "learnings"
+form = "identifier"
+query = "cart.max_saved_carts"
+answers = []
+note = "No such key; no page in the project names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "logs"
+form = "identifier"
+query = "bad_signature"
+answers = ["2026-02-26-13-45.md"]
+note = "The webhook log. No other log has this error."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "specs"
+form = "identifier"
+query = "SKU_TOO_LONG"
+answers = ["2026-01-07-catalog-variants-and-pricing.md"]
+note = "Error handling table. No other spec names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "specs"
+form = "identifier"
+query = "ORDER_ALREADY_SHIPPED"
+answers = []
+note = "No such error; no page in the project names it."
+
+# larder-shop, set D
+
+[[case]]
+set = "D"
+project = "larder-shop"
+field = "logs"
+form = "question"
+query = "What does a shopper see in their account if they close the page while the card check is still running?"
+answers = ["2026-03-05-09-10.md"]
+note = "Past byte 8192, the 2026-03-06 entry: the order list shows Payment confirming. The tab-closing remark earlier in the log states the problem only."
+
+[[case]]
+set = "D"
+project = "larder-shop"
+field = "specs"
+form = "identifier"
+query = "ShipmentsMissingLabels"
+answers = ["2026-06-08-shipping-rules-and-cold-chain.md"]
+note = "Body of the carrier section. No other spec names the alert."
+
+[[case]]
+set = "D"
+project = "larder-shop"
+field = "specs"
+form = "keywords"
+query = "spoiled refrigerated order customer compensation"
+answers = ["2026-06-08-shipping-rules-and-cold-chain.md"]
+note = "Body of a late section: chilled items are refunded or replaced on a photo. No other spec covers chilled problems."
+
+[[case]]
+set = "D"
+project = "larder-shop"
+field = "specs"
+form = "question"
+query = "Can a customer leave delivery instructions for the courier?"
+answers = []
+note = "The shipping spec sends the carrier weights, service codes, and the address only; no spec mentions delivery instructions."
+
+[[case]]
+set = "D"
+project = "larder-shop"
+field = "logs"
+form = "identifier"
+query = "LARDER_CHECKOUT_DEBUG"
+answers = []
+note = "No such variable; no page in the project names it."
+
