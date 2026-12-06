@@ -41,18 +41,18 @@ def _git(path: Path, *args: str) -> None:
 def test_encode_plain_path() -> None:
     """Verify a normal absolute path dash-encodes without a leading dash."""
     # Given a non-hidden absolute path / When encoded
-    out = encode_project_key(Path("/Users/nate/repos/cc-plugin"))
+    out = encode_project_key(Path("/Users/dev/repos/ticket-board"))
     # Then slashes become dashes and the leading slash is dropped (no flag-like dash)
-    assert out == "Users-nate-repos-cc-plugin"
+    assert out == "Users-dev-repos-ticket-board"
     assert not out.startswith("-")
 
 
 def test_encode_hidden_segment_double_dash() -> None:
     """Verify an interior leading-dot segment yields a double dash."""
     # Given a path containing a hidden directory / When encoded
-    out = encode_project_key(Path("/Users/nate/.local/share/chezmoi/dotfiles"))
+    out = encode_project_key(Path("/Users/dev/.local/share/dotfiles-tool/dotfiles"))
     # Then the /.local boundary becomes a double dash; interior dots are preserved
-    assert out == "Users-nate--local-share-chezmoi-dotfiles"
+    assert out == "Users-dev--local-share-dotfiles-tool-dotfiles"
 
 
 def test_encode_interior_dot_preserved() -> None:

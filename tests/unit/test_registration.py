@@ -21,9 +21,9 @@ from sessionmemory.lib.registration import (
 @pytest.mark.parametrize(
     ("remotes", "root", "expected"),
     [
-        (("github.com/nate/My.Repo",), "/work/elsewhere", "my-repo"),
+        (("github.com/example/My.Repo",), "/work/elsewhere", "my-repo"),
         ((), "/work/Plain Dir", "plain-dir"),
-        (("github.com/nate/...",), "/work/fallback", "fallback"),
+        (("github.com/example/...",), "/work/fallback", "fallback"),
     ],
 )
 def test_derive_slug_prefers_the_remote_then_the_directory(remotes, root, expected):

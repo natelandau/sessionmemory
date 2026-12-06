@@ -45,9 +45,9 @@ def _ctx(vault: Path, repo: Fixture) -> Context:
 
 
 def _github(repo: Fixture) -> None:
-    git(repo.clone, "config", "remote.origin.url", "https://github.com/nate/demo.git")
+    git(repo.clone, "config", "remote.origin.url", "https://github.com/example/demo.git")
     origin = repo.clone.parent / "origin.git"
-    git(repo.clone, "config", f"url.{origin}.insteadOf", "https://github.com/nate/demo.git")
+    git(repo.clone, "config", f"url.{origin}.insteadOf", "https://github.com/example/demo.git")
 
 
 def _squash(repo: Fixture) -> str:
@@ -124,9 +124,9 @@ def test_orphan_unknown_to_github_is_dropped(tmp_path, repo, fake_gh):
 
 def test_non_github_origin_never_calls_gh_and_drops_orphans(tmp_path, repo, fake_gh):
     """Verify a non-GitHub origin skips gh entirely."""
-    git(repo.clone, "remote", "set-url", "origin", "https://example.org/nate/demo.git")
+    git(repo.clone, "remote", "set-url", "origin", "https://example.org/example/demo.git")
     origin = repo.clone.parent / "origin.git"
-    git(repo.clone, "config", f"url.{origin}.insteadOf", "https://example.org/nate/demo.git")
+    git(repo.clone, "config", f"url.{origin}.insteadOf", "https://example.org/example/demo.git")
     marker = tmp_path / "gh-called"
     gh = tmp_path / "bin" / "gh"
     gh.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n", encoding="utf-8")

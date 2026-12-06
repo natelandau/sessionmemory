@@ -152,7 +152,10 @@ def test_dead_projects_reports_a_registered_root_that_is_gone(tmp_path):
 
 def test_dead_projects_ignores_a_project_with_no_root_here(tmp_path, switch_machine):
     """Verify a project registered on another machine is not reported on this one."""
-    registry.save(tmp_path, {"gx": registry.Project(slug="gx", remotes=(), root="/m1/gx")})
+    registry.save(
+        tmp_path,
+        {"ledger-cli": registry.Project(slug="ledger-cli", remotes=(), root="/m1/ledger-cli")},
+    )
     switch_machine()
 
     assert doctor.dead_projects(tmp_path, StubEmbedder()) == []
@@ -192,51 +195,71 @@ def _checkout_with_origin(tmp_path, name: str, url: str) -> Path:
 
 def test_unlisted_remotes_reports_a_remote_the_registry_lacks(tmp_path):
     """Report a checkout remote its project's entry lacks, so another machine can find it."""
-    checkout = _checkout_with_origin(tmp_path, "gx", "https://github.com/nate/gx.git")
-    registry.save(tmp_path, {"gx": registry.Project(slug="gx", remotes=(), root=str(checkout))})
+    checkout = _checkout_with_origin(
+        tmp_path, "ledger-cli", "https://github.com/example/ledger-cli.git"
+    )
+    registry.save(
+        tmp_path,
+        {"ledger-cli": registry.Project(slug="ledger-cli", remotes=(), root=str(checkout))},
+    )
 
     findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
 
-    assert [(f.check, f.path) for f in findings] == [("project", "gx")]
-    assert "github.com/nate/gx" in findings[0].message
+    assert [(f.check, f.path) for f in findings] == [("project", "ledger-cli")]
+    assert "github.com/example/ledger-cli" in findings[0].message
 
 
 def test_unlisted_remotes_reports_a_remote_another_project_owns(tmp_path):
     """Name the project that owns a checkout's remote, since commands there can resolve to it."""
-    checkout = _checkout_with_origin(tmp_path, "gx", "https://github.com/nate/gx.git")
+    checkout = _checkout_with_origin(
+        tmp_path, "ledger-cli", "https://github.com/example/ledger-cli.git"
+    )
     registry.save(
         tmp_path,
         {
-            "gx": registry.Project(slug="gx", remotes=(), root=str(checkout)),
-            "other": registry.Project(slug="other", remotes=("github.com/nate/gx",), root=""),
+            "ledger-cli": registry.Project(slug="ledger-cli", remotes=(), root=str(checkout)),
+            "other": registry.Project(
+                slug="other", remotes=("github.com/example/ledger-cli",), root=""
+            ),
         },
     )
 
     findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
 
-    assert [f.path for f in findings] == ["gx"]
+    assert [f.path for f in findings] == ["ledger-cli"]
     assert "'other'" in findings[0].message
 
 
 def test_unlisted_remotes_reports_a_checkout_that_shares_no_listed_remote(tmp_path):
     """Ask the person about a checkout whose remotes all differ from its project's."""
-    checkout = _checkout_with_origin(tmp_path, "gx", "https://github.com/nate/gx.git")
+    checkout = _checkout_with_origin(
+        tmp_path, "ledger-cli", "https://github.com/example/ledger-cli.git"
+    )
     registry.save(
         tmp_path,
-        {"gx": registry.Project(slug="gx", remotes=("gitea.lan/nate/gx",), root=str(checkout))},
+        {
+            "ledger-cli": registry.Project(
+                slug="ledger-cli", remotes=("gitea.lan/example/ledger-cli",), root=str(checkout)
+            )
+        },
     )
 
     findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
 
-    assert [f.path for f in findings] == ["gx"]
-    assert "github.com/nate/gx" in findings[0].message
-    assert "gitea.lan/nate/gx" in findings[0].message
+    assert [f.path for f in findings] == ["ledger-cli"]
+    assert "github.com/example/ledger-cli" in findings[0].message
+    assert "gitea.lan/example/ledger-cli" in findings[0].message
 
 
 def test_unlisted_remotes_ignores_a_project_with_no_root_here(tmp_path, switch_machine):
     """Say nothing about a project whose checkout is on another machine."""
-    checkout = _checkout_with_origin(tmp_path, "gx", "https://github.com/nate/gx.git")
-    registry.save(tmp_path, {"gx": registry.Project(slug="gx", remotes=(), root=str(checkout))})
+    checkout = _checkout_with_origin(
+        tmp_path, "ledger-cli", "https://github.com/example/ledger-cli.git"
+    )
+    registry.save(
+        tmp_path,
+        {"ledger-cli": registry.Project(slug="ledger-cli", remotes=(), root=str(checkout))},
+    )
     switch_machine()
 
     assert doctor.unlisted_remotes(tmp_path, StubEmbedder()) == []
@@ -244,7 +267,7 @@ def test_unlisted_remotes_ignores_a_project_with_no_root_here(tmp_path, switch_m
 
 def test_unlisted_remotes_ignores_a_root_inside_another_repository(tmp_path):
     """Say nothing about a root below a repository's top, since no command adds its remotes."""
-    outer = _checkout_with_origin(tmp_path, "outer", "https://github.com/nate/dotfiles.git")
+    outer = _checkout_with_origin(tmp_path, "outer", "https://github.com/example/dotfiles.git")
     folder = outer / "notes"
     folder.mkdir()
     registry.save(tmp_path, {"notes": registry.Project(slug="notes", remotes=(), root=str(folder))})
@@ -254,10 +277,16 @@ def test_unlisted_remotes_ignores_a_root_inside_another_repository(tmp_path):
 
 def test_unlisted_remotes_is_quiet_when_the_registry_matches(tmp_path):
     """Say nothing when the entry lists every remote the checkout has."""
-    checkout = _checkout_with_origin(tmp_path, "gx", "https://github.com/nate/gx.git")
+    checkout = _checkout_with_origin(
+        tmp_path, "ledger-cli", "https://github.com/example/ledger-cli.git"
+    )
     registry.save(
         tmp_path,
-        {"gx": registry.Project(slug="gx", remotes=("github.com/nate/gx",), root=str(checkout))},
+        {
+            "ledger-cli": registry.Project(
+                slug="ledger-cli", remotes=("github.com/example/ledger-cli",), root=str(checkout)
+            )
+        },
     )
 
     assert doctor.unlisted_remotes(tmp_path, StubEmbedder()) == []

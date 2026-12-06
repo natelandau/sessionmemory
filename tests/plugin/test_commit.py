@@ -282,16 +282,16 @@ def test_commit_vault_names_a_lost_index_lock_race(tmp_path, monkeypatch):
 def test_message_names_the_project_and_what_changed():
     """Verify the subject names the project and counts each kind of change."""
     changes = [
-        ("A", "projects/crosstune/logs/a.md"),
-        ("A", "projects/crosstune/learnings/b.md"),
-        ("A", "projects/crosstune/learnings/c.md"),
-        ("M", "projects/crosstune/backlog.md"),
-        ("M", "projects/crosstune/specs/d.md"),
+        ("A", "projects/invoice-api/logs/a.md"),
+        ("A", "projects/invoice-api/learnings/b.md"),
+        ("A", "projects/invoice-api/learnings/c.md"),
+        ("M", "projects/invoice-api/backlog.md"),
+        ("M", "projects/invoice-api/specs/d.md"),
     ]
 
     subject, _ = message(changes)
 
-    assert subject == "crosstune: add 1 log, 2 learnings; edit backlog, 1 spec"
+    assert subject == "invoice-api: add 1 log, 2 learnings; edit backlog, 1 spec"
 
 
 def test_message_for_the_registry_alone():
@@ -304,19 +304,19 @@ def test_message_for_the_registry_alone():
 def test_message_for_two_projects():
     """Verify several projects are named and the changes only counted."""
     changes = [
-        ("A", "projects/crosstune/logs/a.md"),
+        ("A", "projects/invoice-api/logs/a.md"),
         ("M", "projects/sessionmemory/backlog.md"),
         ("D", "projects/sessionmemory/learnings/x.md"),
     ]
 
     subject, _ = message(changes)
 
-    assert subject == "crosstune, sessionmemory: update 3 files"
+    assert subject == "invoice-api, sessionmemory: update 3 files"
 
 
 def test_message_subject_stays_within_70_characters():
     """Verify a long subject is cut at a separator and ends with an ellipsis."""
-    base = "projects/crosstune"
+    base = "projects/invoice-api"
     changes = [
         ("A", f"{base}/logs/a.md"),
         ("A", f"{base}/learnings/a.md"),
@@ -336,15 +336,15 @@ def test_message_subject_stays_within_70_characters():
 
     assert len(subject) <= 70
     assert subject.endswith("...")
-    assert subject.startswith("crosstune: add 1 log")
+    assert subject.startswith("invoice-api: add 1 log")
 
 
 def test_message_body_lists_every_path_and_opens_with_the_note():
     """Verify the body opens with the note and lists one line per path."""
     changes = [
-        ("A", "projects/crosstune/logs/a.md"),
-        ("R", "projects/crosstune/specs/d.md"),
-        ("D", "projects/crosstune/learnings/b.md"),
+        ("A", "projects/invoice-api/logs/a.md"),
+        ("R", "projects/invoice-api/specs/d.md"),
+        ("D", "projects/invoice-api/learnings/b.md"),
     ]
 
     _, body = message(changes, note="Made the handler idempotent")
@@ -352,16 +352,16 @@ def test_message_body_lists_every_path_and_opens_with_the_note():
     assert body.splitlines() == [
         "Made the handler idempotent",
         "",
-        "add: projects/crosstune/logs/a.md",
-        "edit: projects/crosstune/specs/d.md",
-        "delete: projects/crosstune/learnings/b.md",
+        "add: projects/invoice-api/logs/a.md",
+        "edit: projects/invoice-api/specs/d.md",
+        "delete: projects/invoice-api/learnings/b.md",
     ]
 
 
 def test_commit_vault_writes_the_built_message(tmp_path):
     """Verify the commit subject names the project and the body lists the paths."""
     root = _repo(tmp_path)
-    page = root / "projects" / "crosstune" / "learnings" / "a.md"
+    page = root / "projects" / "invoice-api" / "learnings" / "a.md"
     page.parent.mkdir(parents=True)
     page.write_text("x", encoding="utf-8")
 
@@ -374,17 +374,17 @@ def test_commit_vault_writes_the_built_message(tmp_path):
         text=True,
         check=True,
     )
-    assert log.stdout.splitlines()[0] == "crosstune: add 1 learning"
+    assert log.stdout.splitlines()[0] == "invoice-api: add 1 learning"
     assert "checkpoint" not in log.stdout
     assert "Did a thing" in log.stdout
-    assert "add: projects/crosstune/learnings/a.md" in log.stdout
+    assert "add: projects/invoice-api/learnings/a.md" in log.stdout
 
 
 def test_commit_vault_works_in_a_nested_vault(tmp_path):
     """Verify a vault inside a larger repository still groups by project."""
     repo = _repo(tmp_path)
     vault = repo / "notes" / "vault"
-    page = vault / "projects" / "crosstune" / "logs" / "a.md"
+    page = vault / "projects" / "invoice-api" / "logs" / "a.md"
     page.parent.mkdir(parents=True)
     page.write_text("x", encoding="utf-8")
 
@@ -398,35 +398,35 @@ def test_commit_vault_works_in_a_nested_vault(tmp_path):
         text=True,
         check=True,
     )
-    assert log.stdout.splitlines()[0] == "crosstune: add 1 log"
-    assert "add: notes/vault/projects/crosstune/logs/a.md" in log.stdout
+    assert log.stdout.splitlines()[0] == "invoice-api: add 1 log"
+    assert "add: notes/vault/projects/invoice-api/logs/a.md" in log.stdout
 
 
 def test_message_orders_nouns_whatever_order_git_lists_paths():
     """Verify git's path-sorted input still reads log, learning, backlog, spec."""
     changes = [
-        ("M", "projects/crosstune/backlog.md"),
-        ("A", "projects/crosstune/learnings/b.md"),
-        ("A", "projects/crosstune/learnings/c.md"),
-        ("A", "projects/crosstune/logs/a.md"),
-        ("M", "projects/crosstune/specs/d.md"),
+        ("M", "projects/invoice-api/backlog.md"),
+        ("A", "projects/invoice-api/learnings/b.md"),
+        ("A", "projects/invoice-api/learnings/c.md"),
+        ("A", "projects/invoice-api/logs/a.md"),
+        ("M", "projects/invoice-api/specs/d.md"),
     ]
 
     subject, _ = message(changes)
 
-    assert subject == "crosstune: add 1 log, 2 learnings; edit backlog, 1 spec"
+    assert subject == "invoice-api: add 1 log, 2 learnings; edit backlog, 1 spec"
 
 
 def test_message_for_a_project_beside_the_vault():
     """Verify _system paths stay out of the subject but appear in the body."""
     changes = [
-        ("A", "projects/crosstune/logs/a.md"),
+        ("A", "projects/invoice-api/logs/a.md"),
         ("M", "_system/registry.toml"),
     ]
 
     subject, body = message(changes)
 
-    assert subject == "crosstune: add 1 log"
+    assert subject == "invoice-api: add 1 log"
     assert "edit: _system/registry.toml" in body
 
 
@@ -576,18 +576,20 @@ def test_message_groups_the_vault_system_folder_under_a_prefix():
 
 def test_message_with_an_empty_prefix_groups_a_top_level_vault():
     """Verify a vault at the top of its repository groups by project as before."""
-    changes = [("A", "projects/crosstune/logs/a.md"), ("M", "_system/registry.toml")]
+    changes = [("A", "projects/invoice-api/logs/a.md"), ("M", "_system/registry.toml")]
 
     subject, _ = message(changes, prefix="")
 
-    assert subject == "crosstune: add 1 log"
+    assert subject == "invoice-api: add 1 log"
 
 
 def test_message_with_a_simple_prefix_groups_a_nested_vault():
     """Verify a vault nested under an ordinary folder groups by project."""
-    subject, _ = message([("A", "notes/vault/projects/crosstune/logs/a.md")], prefix="notes/vault/")
+    subject, _ = message(
+        [("A", "notes/vault/projects/invoice-api/logs/a.md")], prefix="notes/vault/"
+    )
 
-    assert subject == "crosstune: add 1 log"
+    assert subject == "invoice-api: add 1 log"
 
 
 def test_message_reads_a_path_outside_the_vault_prefix_as_the_vault():
