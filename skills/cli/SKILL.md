@@ -82,8 +82,8 @@ EOF
 ```
 
 Every future session sees the title at start, and a search returns the summary.
-Both must state the fact, not the topic. Keep a page under 8KB. More detail is a
-second page.
+Both must state the fact, not the topic. Keep a learning under 8KB. More detail
+is a second learning.
 
 Do not create a learning mid-session unless the user asks for one. A learning is a
 judgment about what mattered, and that judgment is only sound in hindsight. The

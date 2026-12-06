@@ -117,9 +117,9 @@ can have no frontmatter. Rules for a page in `learnings/` or `logs/`:
 
 - A filename is lowercase ASCII letters, digits, and hyphens, starting and ending with a
   letter or digit. Any other name is not a page: it is never indexed or searched.
-- A page is at most 8192 bytes. Only the first 8192 bytes are embedded, so a longer
-  page's tail is invisible to search. Split it into two pages, each with its own title and
-  summary.
+- A learning is at most 8192 bytes, because it holds one fact. More detail is a second
+  learning with its own title and summary. A log has no size limit, and its whole text is
+  searchable.
 - Dates in frontmatter are quoted: `created: '2026-09-02T10:00:00Z'`.
 - A page that is wrong or out of date is deleted, not marked. Pages have no status.
 
@@ -165,7 +165,7 @@ finding is a suggestion, and the command always exits 0.
 | Check         | What is wrong                                           | Fix                                                                        |
 | ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `filename`    | A page's name breaks the filename rule                  | Rename the file to a conforming name.                                      |
-| `size`        | A page is over 8192 bytes                               | Split it into two pages, each with a title and summary.                    |
+| `size`        | A learning is over 8192 bytes                           | Split it into two learnings, each with a title and summary.                |
 | `frontmatter` | Frontmatter cannot be parsed, or lacks title or summary | Correct the block. Write a missing title or summary from the body.         |
 | `datetime`    | A frontmatter date is unquoted                          | Quote the value.                                                           |
 | `project`     | This machine's root for a project no longer exists      | Ask whether it moved (see the registry section) or is gone (remove the entry). |
@@ -178,7 +178,7 @@ finding is a suggestion, and the command always exits 0.
 | `reference`   | A file names a vault file that does not exist           | Correct the name, write the missing file, or remove the mention.           |
 | `spec`        | A spec's `status` or `superseded_by` is not usable      | Set a valid status, or name the real replacement spec.                     |
 | `commits`     | A log lists commits no branch holds                     | Run `reconcile --dry-run`, show the person, then `reconcile`.              |
-| `index`       | An index is behind its files or cannot be opened        | Run `sessionmemory reindex --all`.                                         |
+| `index`       | An index is behind its files, from an older version, or cannot be opened | Run `sessionmemory reindex --all`.                                         |
 | `local`       | A private file or its link has a problem, or a file names another machine's home | Follow the remedy in the message. Ask before moving or overwriting a file. |
 | `doctor`      | A check itself failed                                   | Report the message. The other checks still ran.                            |
 

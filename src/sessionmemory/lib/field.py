@@ -2,7 +2,9 @@
 
 This is the one place a page's shape is known. The filename rule, the debris rule, and
 the 8KB soft limit come from the memoryfield spec, and a page without frontmatter is a
-valid page there, so `read_page` never refuses one.
+valid page there, so `read_page` never refuses one. A page over the limit keeps its
+first 8KB as its own vector and is also embedded in chunks (`chunk_inputs`), so text past
+the limit can still be found.
 """
 
 from __future__ import annotations
@@ -28,6 +30,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 PAGE_LIMIT = 8192
+# Bump whenever `chunk_inputs` or a field page's embedding input changes what it derives
+# from the same text. Freshness is by file hash, so without this an unchanged page would
+# keep vectors built under the old rule.
+CHUNK_RULE_VERSION = 1
+
+# An ATX heading line. A bare `#` counts, as CommonMark reads it as an empty heading.
+HEADING_LINE = re.compile(r"^#{1,6}(?:\s|$)")
+# A code fence line, which opens or closes a block where a `#` line is code, not a heading.
+_FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 _PAGE_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.md$")
 _DEBRIS_NAMES = frozenset({".DS_Store", "desktop.ini", "Thumbs.db"})
@@ -108,7 +119,21 @@ def iter_pages(directory: Path) -> list[Path]:
 
 def read_page(path: Path) -> Page:
     """Read a page, tolerating a missing frontmatter block or invalid UTF-8."""
-    text = path.read_bytes().decode("utf-8", errors="replace")
+    return parse_page(path=path, raw=path.read_bytes())
+
+
+def parse_page(path: Path, raw: bytes) -> Page:
+    """Build a page from bytes already read, so a caller that hashed them need not read twice.
+
+    Args:
+        path: Where the bytes were read from.
+        raw: The file's bytes. Invalid UTF-8 is replaced, and a missing or broken
+            frontmatter block leaves the whole text as the body.
+
+    Returns:
+        Page: The parsed page.
+    """
+    text = raw.decode("utf-8", errors="replace")
     try:
         meta, body = parse(text)
     except FrontmatterError:
@@ -248,3 +273,139 @@ def dated_stem(title: str, day: str) -> str:
     except ValueError as error:
         raise PageError(str(error)) from error
     return f"{day}-{slug}"
+
+
+def truncate_utf8(text: str, limit: int) -> str:
+    """Return the first `limit` bytes of `text`, never splitting a character."""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= limit:
+        return text
+    return encoded[:limit].decode("utf-8", errors="ignore")
+
+
+def _byte_length(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+def _chunk_header(meta: Mapping[str, Any]) -> str:
+    lines = [
+        value for key in ("title", "summary") if isinstance(value := meta.get(key), str) and value
+    ]
+    if not lines:
+        return ""
+    separator = "\n\n"
+    return truncate_utf8(text="\n".join(lines), limit=PAGE_LIMIT // 2 - len(separator)) + separator
+
+
+def _split_before_headings(lines: list[str]) -> list[str]:
+    sections: list[list[str]] = [[]]
+    open_fence: str | None = None
+    for line in lines:
+        fence = _FENCE_LINE.match(line)
+        if fence and open_fence is None:
+            open_fence = fence[1]
+        # A closing fence uses the opening fence's character, at least as many times.
+        elif (
+            fence
+            and open_fence is not None
+            and fence[1][0] == open_fence[0]
+            and len(fence[1]) >= len(open_fence)
+        ):
+            open_fence = None
+        elif open_fence is None and HEADING_LINE.match(line) and sections[-1]:
+            sections.append([])
+        sections[-1].append(line)
+    return ["".join(section) for section in sections]
+
+
+def _split_paragraphs(text: str) -> list[str]:
+    paragraphs: list[list[str]] = [[]]
+    for line in text.splitlines(keepends=True):
+        paragraphs[-1].append(line)
+        if not line.strip():
+            paragraphs.append([])
+    return ["".join(paragraph) for paragraph in paragraphs if paragraph]
+
+
+def _split_line(line: str, budget: int) -> list[tuple[str, int]]:
+    """Cut one line into slices of at most `budget` bytes, each with its size in bytes."""
+    encoded = line.encode("utf-8")
+    slices: list[tuple[str, int]] = []
+    start = 0
+    while start < len(encoded):
+        end = min(start + budget, len(encoded))
+        # Back up off UTF-8 continuation bytes so no slice splits a character.
+        while end < len(encoded) and encoded[end] & 0xC0 == 0x80:  # noqa: PLR2004
+            end -= 1
+        slices.append((encoded[start:end].decode("utf-8"), end - start))
+        start = end
+    return slices
+
+
+def _fit_pieces(text: str, budget: int) -> list[tuple[str, int]]:
+    """Split `text` into pieces within `budget`, at the coarsest boundary that fits.
+
+    Each piece comes with its size in bytes, so packing need not encode it again.
+    """
+    text_size = _byte_length(text)
+    if text_size <= budget:
+        return [(text, text_size)]
+    pieces: list[tuple[str, int]] = []
+    for paragraph in _split_paragraphs(text):
+        paragraph_size = _byte_length(paragraph)
+        if paragraph_size <= budget:
+            pieces.append((paragraph, paragraph_size))
+            continue
+        for line in paragraph.splitlines(keepends=True):
+            line_size = _byte_length(line)
+            pieces.extend(
+                _split_line(line=line, budget=budget) if line_size > budget else [(line, line_size)]
+            )
+    return pieces
+
+
+def _pack(pieces: list[tuple[str, int]], budget: int) -> list[str]:
+    """Join consecutive pieces greedily into runs of at most `budget` bytes."""
+    runs: list[str] = []
+    current: list[str] = []
+    current_size = 0
+    for piece, piece_size in pieces:
+        if current and current_size + piece_size > budget:
+            runs.append("".join(current))
+            current, current_size = [], 0
+        current.append(piece)
+        current_size += piece_size
+    if current:
+        runs.append("".join(current))
+    return runs
+
+
+def chunk_inputs(text: str) -> list[str]:
+    """Split a long page into embedding inputs so text past `PAGE_LIMIT` is searchable.
+
+    Each input is the page's title and summary followed by a run of the body cut at
+    headings, then blank lines, then lines, then characters, so a chunk keeps whole
+    sections where it can. Call it for the extra vectors only: a page within the limit
+    needs none, and its own vector already covers all of it.
+
+    Args:
+        text: The page's full file text, frontmatter included.
+
+    Returns:
+        The inputs in page order, or an empty list when `text` fits in `PAGE_LIMIT`.
+    """
+    if _byte_length(text) <= PAGE_LIMIT:
+        return []
+    try:
+        meta, body = parse(text)
+    except FrontmatterError:
+        meta, body = {}, text
+    header = _chunk_header(meta)
+    budget = PAGE_LIMIT - _byte_length(header)
+
+    pieces = [
+        piece
+        for section in _split_before_headings(body.splitlines(keepends=True))
+        for piece in _fit_pieces(text=section, budget=budget)
+    ]
+    return [header + run for run in _pack(pieces=pieces, budget=budget)]

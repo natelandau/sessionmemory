@@ -94,7 +94,7 @@ A session that built one feature usually yields no learning: the spec, the
 commits, and the log hold it. Write one only for a trap that cost this session
 real time and will cost an unrelated session the same.
 
-A page is one fact. Write that fact as one sentence with no "and", "but", or
+A learning is one fact. Write that fact as one sentence with no "and", "but", or
 "so" joining two claims. If it needs one, it is more than one fact or a story:
 split it, or drop it. A page that needs a date, a device, "checked on", or "the
 owner" in its body to make sense is a log entry, not a learning.

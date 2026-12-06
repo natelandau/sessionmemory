@@ -200,13 +200,7 @@ def parse_spec(text: str, *, stem: str) -> ParsedSpec:
 
 SUMMARY_LIMIT = 300
 
-_HEADING = re.compile(r"^#{1,6}(?:\s|$)")
 _NON_PROSE = re.compile(r"^(?:[-*+]\s|\d+[.)]\s|\||>|#{1,6}(?:\s|$))")
-
-
-def _byte_cut(text: str, limit: int) -> str:
-    """Return the first `limit` bytes of `text`, never splitting a character."""
-    return text.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
 
 
 def cap_at_line(text: str, limit: int = field.PAGE_LIMIT) -> str:
@@ -222,7 +216,7 @@ def cap_at_line(text: str, limit: int = field.PAGE_LIMIT) -> str:
     """
     if len(text.encode("utf-8")) <= limit:
         return text
-    head = _byte_cut(text, limit)
+    head = field.truncate_utf8(text=text, limit=limit)
     cut = head.rfind("\n")
     return head[:cut] if cut != -1 else head
 
@@ -268,7 +262,7 @@ def _first_paragraph(text: str) -> str:
 
     paragraph: list[str] = []
     for line in [*lines, ""]:
-        if _HEADING.match(line) and paragraph and not _NON_PROSE.match(paragraph[0]):
+        if field.HEADING_LINE.match(line) and paragraph and not _NON_PROSE.match(paragraph[0]):
             return " ".join(paragraph)
         if line:
             paragraph.append(line)

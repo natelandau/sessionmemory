@@ -103,10 +103,14 @@ The body is prose, and every heading in it is prose too. The `## Read when` sect
 is a convention the author of that page chose. Nothing in the CLI reads it. Cite the file,
 the commit, or the URL a fact came from wherever one exists.
 
-Keep a page under 8192 bytes. One page is one embedding with no chunking, and only the
-first 8192 bytes reach the model, so the tail of a longer page is invisible to search.
-More detail is a second page, never a longer one. `sessionmemory doctor` reports a page
-over the limit.
+Keep a learning under 8192 bytes, because a learning holds one fact. More detail is a
+second learning, never a longer one. `sessionmemory doctor` reports a learning over the
+limit.
+
+A log has no size limit, and search finds text anywhere in it. Search cuts a page longer
+than 8192 bytes into parts at its headings. Each part is at most 8192 bytes and starts
+with the page's title and summary. Search ranks the page by the part closest to the
+query, and shows the page once.
 
 A filename is ASCII lowercase letters, digits, and hyphens, and it starts and ends with a
 letter or a digit. `sessionmemory new learning` derives the name from the title and takes
@@ -309,9 +313,11 @@ describes the system.
 Each field, and `specs/`, carries one SQLite file named for the embedding model that
 filled it, such as `nomic-embed-text-v1.5.sqlite3`. It holds one row per file: the
 filename, the frontmatter, the modification time, the sha256 of the file, and an
-embedding. For a page the embedding is of the whole file, frontmatter included.
+embedding. For a page of 8192 bytes or less, the embedding is of the whole file,
+frontmatter included. For a longer page, the row embeds the first 8192 bytes, and a
+second table, `chunks`, holds one embedding for each part of the page.
 
-For a spec it is not. Specs average 14KB and reach 40KB, and only the first 8192 bytes
+A spec is different. Specs average 14KB and reach 40KB, and only the first 8192 bytes
 fit one embedding, so a spec embeds a derived text instead: its title, the text under its
 title, its `summary`, its goal and purpose sections, its `## ` headings joined by `; `,
 and its decision sections, cut at the last whole line within 8192 bytes. The body is never
@@ -394,17 +400,20 @@ The pages follow the memoryfield format by Cal Paterson, described in
 [his article](https://calpaterson.com/memoryfields.html) and defined in
 [the memoryfield spec](https://github.com/calpaterson/memoryfield-spec). A field built
 here satisfies the spec's requirements: a flat directory, conformant filenames, an index
-named for the model code, and the whole file as the embedding input. `sessionmemory export`
+named for the model code, and the file as the embedding input, cut at the spec's
+8192-byte limit. `sessionmemory export`
 writes a `.memoryfield.zip` that other tools reading the format can consume.
 
 Index timestamps are the file modification time. The spec's committer-date rule covers a
 field received through git, and these fields are read as local directories.
 
-One deviation from the format is deliberate. **The vector index is not committed.** The
-spec says a field carries one. Here it is gitignored and rebuilt, because committing a
-768-dimension float32 blob for every page would churn git history on every write.
+Two deviations from the format are deliberate. **The vector index is not committed.**
+The spec says a field carries one. Here it is gitignored and rebuilt, because committing
+a 768-dimension float32 blob for every page would churn git history on every write.
 `sessionmemory export` builds a fresh index into the zip, so a distributed field does
-carry one.
+carry one. **The index holds a second table.** A page longer than 8192 bytes also has one
+vector per chunk in a `chunks` table, which the spec does not define. A tool that reads
+only the `pages` table still gets a valid index.
 
 `index.md` and `listing.md` are optional, and this vault writes neither. That is a choice
 rather than a deviation. Nothing here is distributed as a field with an introduction, and

@@ -135,34 +135,6 @@ def test_scrub_redacts_crlf_pem_block() -> None:
     assert changed is True
 
 
-def test_scrub_header_followed_by_long_whitespace_is_linear() -> None:
-    """Verify a bare header followed by a long whitespace run is unchanged and scrubs quickly."""
-    # Given a bare header followed by 200,000 spaces with no newline
-    text = "-----BEGIN " + "PRIVATE KEY-----" + " " * 200_000
-    # When scrubbed
-    started = time.perf_counter()
-    out, changed = scrub(text)
-    elapsed = time.perf_counter() - started
-    # Then the text is unchanged and the scrub finishes well under a second
-    assert out == text
-    assert changed is False
-    assert elapsed < 1.0
-
-
-def test_scrub_many_header_lines_without_body_is_linear() -> None:
-    """Verify a bare header followed by many RFC 1421-shaped lines is unchanged and scrubs quickly."""
-    # Given a bare header followed by 20,000 header-shaped lines and no body
-    text = "-----BEGIN " + "PRIVATE KEY-----\n" + "Aa: b\n" * 20_000
-    # When scrubbed
-    started = time.perf_counter()
-    out, changed = scrub(text)
-    elapsed = time.perf_counter() - started
-    # Then the text is unchanged and the scrub finishes well under a second
-    assert out == text
-    assert changed is False
-    assert elapsed < 1.0
-
-
 @pytest.mark.parametrize("prefix", ["    ", "\t", "> ", "  > "])
 def test_scrub_redacts_an_indented_pem_block(prefix: str) -> None:
     """Verify a PEM block indented or quoted as a whole is redacted through its footer."""
@@ -188,20 +160,6 @@ def test_scrub_redacts_an_indented_unterminated_pem_body() -> None:
     # Then the block is redacted
     assert out == REDACTED + "\n"
     assert changed is True
-
-
-def test_scrub_long_indented_line_without_a_header_is_linear() -> None:
-    """Verify a long run of indentation with no PEM header is unchanged and scrubs quickly."""
-    # Given 200,000 spaces and tabs before ordinary text
-    text = " \t" * 100_000 + "x\n"
-    # When scrubbed
-    started = time.perf_counter()
-    out, changed = scrub(text)
-    elapsed = time.perf_counter() - started
-    # Then the text is unchanged and the scrub finishes well under a second
-    assert out == text
-    assert changed is False
-    assert elapsed < 1.0
 
 
 # Split so a secret scanner does not flag this file as holding a real key.
@@ -327,35 +285,6 @@ def test_scrub_leaves_a_json_escaped_bare_header_alone() -> None:
     assert changed is False
 
 
-@pytest.mark.parametrize("unit", ["Aa: b\\n", "ab\\n", "\\n"])
-def test_scrub_json_escaped_header_with_many_short_units_is_linear(unit: str) -> None:
-    """Verify a JSON-escaped header followed by many non-key units is unchanged and quick."""
-    # Given a JSON-escaped header followed by 50,000 units that never form a key
-    text = "-----BEGIN " + "PRIVATE KEY-----\\n" + unit * 50_000
-    # When scrubbed
-    started = time.perf_counter()
-    out, changed = scrub(text)
-    elapsed = time.perf_counter() - started
-    # Then the text is unchanged and the scrub finishes well under a second
-    assert out == text
-    assert changed is False
-    assert elapsed < 1.0
-
-
-def test_scrub_many_short_body_lines_without_a_long_line_is_linear() -> None:
-    """Verify a header followed by many short base64 lines and no long line scrubs quickly."""
-    # Given a header followed by 50,000 short lines and no END line
-    text = "-----BEGIN " + "PRIVATE KEY-----\n" + "ab\n" * 50_000
-    # When scrubbed
-    started = time.perf_counter()
-    out, changed = scrub(text)
-    elapsed = time.perf_counter() - started
-    # Then the text is unchanged and the scrub finishes well under a second
-    assert out == text
-    assert changed is False
-    assert elapsed < 1.0
-
-
 def test_scrub_redacts_a_short_tail_after_a_long_line_with_trailing_spaces() -> None:
     """Verify a short final fragment goes even when the long line above it ends in spaces."""
     # Given an unterminated block whose long and short lines both carry trailing spaces
@@ -408,3 +337,51 @@ def test_scrub_redacts_an_unterminated_json_block_that_escapes_slashes() -> None
     out, changed = scrub(text)
     assert out == '{"key": "' + REDACTED + '"}'
     assert changed is True
+
+
+_HEADER = "-----BEGIN " + "PRIVATE KEY-----"
+# A linear scrub takes 4 times as long on 4 times the input and a quadratic one 16 times,
+# so a ratio of 8 separates the two with room for timer noise.
+_GROWTH = 4
+_MAX_TIME_RATIO = 8
+
+
+def _scrub_seconds(text: str) -> float:
+    started = time.perf_counter()
+    scrub(text)
+    return time.perf_counter() - started
+
+
+def _scrub_time_ratio(small: str, large: str) -> float:
+    """Return the fastest large scrub over the fastest small one.
+
+    The runs alternate so a burst of load lands on both sizes, and the fastest run of each
+    is the one least disturbed by it.
+    """
+    pairs = [(_scrub_seconds(small), _scrub_seconds(large)) for _ in range(5)]
+    return min(large_time for _small_time, large_time in pairs) / min(
+        small_time for small_time, _large_time in pairs
+    )
+
+
+@pytest.mark.parametrize(
+    ("head", "unit", "count", "tail"),
+    [
+        pytest.param(_HEADER, " ", 50_000, "", id="header-then-whitespace"),
+        pytest.param(_HEADER + "\n", "Aa: b\n", 5_000, "", id="header-then-header-lines"),
+        pytest.param("", " \t", 25_000, "x\n", id="indentation-without-header"),
+        pytest.param(_HEADER + "\\n", "Aa: b\\n", 12_500, "", id="json-header-lines"),
+        pytest.param(_HEADER + "\\n", "ab\\n", 12_500, "", id="json-short-lines"),
+        pytest.param(_HEADER + "\\n", "\\n", 12_500, "", id="json-blank-lines"),
+        pytest.param(_HEADER + "\n", "ab\n", 12_500, "", id="header-then-short-lines"),
+    ],
+)
+def test_scrub_time_grows_linearly_on_text_that_is_not_a_key(
+    head: str, unit: str, count: int, tail: str
+) -> None:
+    """Verify text shaped to make a key pattern backtrack is kept and scrubbed in linear time."""
+    small = head + unit * count + tail
+    large = head + unit * (count * _GROWTH) + tail
+
+    assert scrub(large) == (large, False)
+    assert _scrub_time_ratio(small=small, large=large) < _MAX_TIME_RATIO

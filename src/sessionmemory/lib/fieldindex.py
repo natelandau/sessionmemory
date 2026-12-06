@@ -1,4 +1,4 @@
-"""One field's vector index: the spec's `pages` table in one SQLite file.
+"""One field's vector index: the spec's `pages` table, plus a `chunks` table, in one SQLite file.
 
 The index is derived from the pages beside it and can be deleted at any time. Freshness
 is the sha256 of each file, so a page edited in any editor is re-embedded on the next
@@ -7,9 +7,13 @@ read, and every read refreshes first so nobody has to remember `reindex`.
 There is no application lock. A page write is an atomic rename, SQLite serializes its
 own writers, and a corrupt file is discarded and rebuilt rather than reported.
 
-A field embeds the whole file. A `specs/` directory is indexed the same way, with the
-same table and file name, but embeds `specs.embedding_input`, a derived input of the
-title and headings, since a spec's body is too long and too uniform to embed whole.
+A field page embeds its first `PAGE_LIMIT` bytes. A page longer than that also stores one
+vector per chunk in `chunks`, keyed by filename and ordinal and carrying the page's hash,
+so a chunk row is recognizable as stale when another tool rewrites `pages` without
+touching `chunks`. A page within the limit has no chunk rows. A `specs/` directory is
+indexed the same way, with the same table and file name, but embeds
+`specs.embedding_input`, a derived input of the title and headings, since a spec's body
+is too long and too uniform to embed whole.
 """
 
 from __future__ import annotations
@@ -48,6 +52,13 @@ CREATE TABLE IF NOT EXISTS pages (
     last_modified DATETIME NOT NULL,
     sha256_hash   BLOB NOT NULL,
     embedding     BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chunks (
+    filename    TEXT NOT NULL,
+    ordinal     INTEGER NOT NULL,
+    sha256_hash BLOB NOT NULL,
+    embedding   BLOB NOT NULL,
+    PRIMARY KEY (filename, ordinal)
 );
 """
 
@@ -160,22 +171,14 @@ def _open(path: Path) -> sqlite3.Connection:
         return connect(path)
 
 
-def embedding_input(text: str) -> str:
-    """Return the first `PAGE_LIMIT` bytes of `text`, never splitting a character."""
-    encoded = text.encode("utf-8")
-    if len(encoded) <= field.PAGE_LIMIT:
-        return text
-    return encoded[: field.PAGE_LIMIT].decode("utf-8", errors="ignore")
-
-
 def _is_specs(field_dir: Path) -> bool:
     return field_dir.name == paths.SPECS_DIR
 
 
-def _embedding_text(field_dir: Path, path: Path, text: str) -> str:
-    if _is_specs(field_dir):
+def _embedding_text(path: Path, text: str, *, is_specs: bool) -> str:
+    if is_specs:
         return specs.embedding_input(text, stem=path.stem)
-    return embedding_input(text)
+    return field.truncate_utf8(text=text, limit=field.PAGE_LIMIT)
 
 
 def _mtime_iso(path: Path) -> str:
@@ -183,63 +186,141 @@ def _mtime_iso(path: Path) -> str:
     return stamp.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def _drop_outdated_spec_vectors(conn: sqlite3.Connection, field_dir: Path) -> None:
-    """Empty a specs index built under another input rule, so every spec is re-embedded.
+def _rule_version(field_dir: Path) -> int:
+    return specs.INPUT_VERSION if _is_specs(field_dir) else field.CHUNK_RULE_VERSION
 
-    Freshness is by file hash, so a change to `specs.embedding_input` would otherwise
-    leave every unchanged spec on a vector derived by the old rule.
+
+def is_outdated(conn: sqlite3.Connection, field_dir: Path) -> bool:
+    """Report whether an index was built under another input or chunk rule than the current one.
+
+    Freshness is by file hash, so such an index would leave every unchanged page on vectors
+    derived by the old rule. Call it to tell that index apart from one merely behind its pages.
+
+    Args:
+        conn: An open index of `field_dir`.
+        field_dir: A field or a `specs/` directory.
+
+    Returns:
+        bool: True when the index's stamp is not `specs.INPUT_VERSION` for `specs/` or
+            `field.CHUNK_RULE_VERSION` for a field.
     """
-    if not _is_specs(field_dir):
-        return
-    if conn.execute("PRAGMA user_version").fetchone()[0] != specs.INPUT_VERSION:
-        conn.execute("DELETE FROM pages")
-        conn.execute(f"PRAGMA user_version = {int(specs.INPUT_VERSION)}")
+    return conn.execute("PRAGMA user_version").fetchone()[0] != _rule_version(field_dir)
+
+
+@dataclasses.dataclass(frozen=True)
+class _PendingPage:
+    """A new or changed page, read and ready to embed."""
+
+    filename: str
+    frontmatter: str
+    last_modified: str
+    sha256_hash: bytes
+    page_input: str
+    chunk_inputs: list[str]
+
+
+def _delete_rows(conn: sqlite3.Connection, filenames: list[str]) -> None:
+    conn.executemany("DELETE FROM pages WHERE filename = ?", [(name,) for name in filenames])
+    conn.executemany("DELETE FROM chunks WHERE filename = ?", [(name,) for name in filenames])
 
 
 def _refresh(conn: sqlite3.Connection, field_dir: Path, embedder: Embedder) -> Refresh:
-    _drop_outdated_spec_vectors(conn, field_dir)
-    stored = {
-        row["filename"]: row["sha256_hash"]
-        for row in conn.execute("SELECT filename, sha256_hash FROM pages")
-    }
-    pending: list[tuple[str, str, str, bytes, str]] = []
+    is_specs = _is_specs(field_dir)
+    # An index built under another rule is treated as empty here and wiped only after
+    # embedding.
+    outdated = is_outdated(conn=conn, field_dir=field_dir)
+    stored = (
+        {}
+        if outdated
+        else {
+            row["filename"]: row["sha256_hash"]
+            for row in conn.execute("SELECT filename, sha256_hash FROM pages")
+        }
+    )
+    # A long page's chunks may lack its current hash when another writer replaced its
+    # `pages` row, so a matching page hash alone does not make a long page fresh.
+    chunked: set[tuple[str, bytes]] = (
+        set()
+        if outdated
+        else {
+            (row["filename"], row["sha256_hash"])
+            for row in conn.execute("SELECT DISTINCT filename, sha256_hash FROM chunks")
+        }
+    )
+    pending: list[_PendingPage] = []
     unchanged = 0
     seen: set[str] = set()
     for path in field.iter_pages(field_dir):
         seen.add(path.name)
         raw = path.read_bytes()
         digest = hashlib.sha256(raw).digest()
+        # The limit is on the file's bytes: replacement characters can push the decoded
+        # text of a short page past it.
+        is_long = len(raw) > field.PAGE_LIMIT and not is_specs
+        if stored.get(path.name) == digest and (not is_long or (path.name, digest) in chunked):
+            unchanged += 1
+            continue
         # Hash the raw bytes so freshness tracks the file as written; a page saved
         # with invalid UTF-8 is still indexed rather than crashing the refresh.
         text = raw.decode("utf-8", errors="replace")
-        if stored.get(path.name) == digest:
-            unchanged += 1
-            continue
-        page = field.read_page(path)
         pending.append(
-            (
-                path.name,
-                json.dumps(page.meta),
-                _mtime_iso(path),
-                digest,
-                _embedding_text(field_dir, path, text),
+            _PendingPage(
+                filename=path.name,
+                frontmatter=json.dumps(field.parse_page(path=path, raw=raw).meta),
+                last_modified=_mtime_iso(path),
+                sha256_hash=digest,
+                page_input=_embedding_text(path=path, text=text, is_specs=is_specs),
+                chunk_inputs=field.chunk_inputs(text) if is_long else [],
             )
         )
 
-    gone = sorted(set(stored) - seen)
-    conn.executemany("DELETE FROM pages WHERE filename = ?", [(name,) for name in gone])
+    # One call embeds every page input and chunk input, so the model batches across pages.
+    # It runs before any write: the first write takes SQLite's write lock, which would lock
+    # out a concurrent refresh for as long as the model takes to load and embed.
+    vectors = embedder.encode_documents(
+        [page.page_input for page in pending]
+        + [chunk for page in pending for chunk in page.chunk_inputs]
+    )
+    # Page vectors come first, then every page's chunk vectors in page order.
+    page_vectors = vectors[: len(pending)]
+    chunk_rows: list[tuple[str, int, bytes, bytes]] = []
+    offset = len(pending)
+    for page in pending:
+        page_chunk_vectors = vectors[offset : offset + len(page.chunk_inputs)]
+        offset += len(page.chunk_inputs)
+        chunk_rows.extend(
+            (page.filename, ordinal, page.sha256_hash, _vector_bytes(vector))
+            for ordinal, vector in enumerate(page_chunk_vectors)
+        )
 
-    vectors = embedder.encode_documents([text for *_rest, text in pending])
+    gone = sorted(set(stored) - seen)
+    if outdated:
+        conn.execute("DELETE FROM pages")
+        conn.execute("DELETE FROM chunks")
+        conn.execute(f"PRAGMA user_version = {int(_rule_version(field_dir))}")
+    # A pending page's `pages` row is replaced by the insert below, so deleting it here
+    # matters only for its old chunks, which a page that shrank would otherwise keep.
+    _delete_rows(conn=conn, filenames=[*gone, *(page.filename for page in pending)])
     conn.executemany(
         "INSERT OR REPLACE INTO pages (filename, frontmatter, last_modified, sha256_hash, embedding)"
         " VALUES (?, ?, ?, ?, ?)",
         [
-            (name, meta, modified, digest, _vector_bytes(vector))
-            for (name, meta, modified, digest, _text), vector in zip(pending, vectors, strict=True)
+            (
+                page.filename,
+                page.frontmatter,
+                page.last_modified,
+                page.sha256_hash,
+                _vector_bytes(vector),
+            )
+            for page, vector in zip(pending, page_vectors, strict=True)
         ],
     )
+    conn.executemany(
+        "INSERT INTO chunks (filename, ordinal, sha256_hash, embedding) VALUES (?, ?, ?, ?)",
+        chunk_rows,
+    )
     conn.commit()
-    added = sum(1 for name, *_rest in pending if name not in stored)
+    added = sum(1 for page in pending if page.filename not in stored)
     return Refresh(
         added=added, updated=len(pending) - added, removed=len(gone), unchanged=unchanged
     )
@@ -330,6 +411,10 @@ def search(
 def rank_pages(field_dir: Path, embedder: Embedder, query: str) -> list[Ranked]:
     """Return every page of a field with its distance to `query`, nearest first, refreshing the index first.
 
+    A page's distance is the nearest of its page vector and its chunk vectors, so a long
+    page is found by any one section. A chunk counts only while its hash equals its page's
+    hash, so chunks outlived by a `pages` row another tool rewrote never rank a page.
+
     No cutoff applies, so `apply_cutoffs` can measure the field's median against every page.
     """
     if not field_dir.is_dir():
@@ -338,9 +423,20 @@ def rank_pages(field_dir: Path, embedder: Embedder, query: str) -> list[Ranked]:
     try:
         _refresh(conn, field_dir, embedder)
         rows = conn.execute(
-            "SELECT filename, frontmatter, vec_distance_cosine(embedding, ?) AS distance"
-            " FROM pages ORDER BY distance",
-            (_vector_bytes(embedder.encode_query(query)),),
+            """
+            SELECT filename, frontmatter, MIN(distance) AS distance
+            FROM (
+                SELECT filename, frontmatter, vec_distance_cosine(embedding, :query) AS distance
+                FROM pages
+                UNION ALL
+                SELECT c.filename, p.frontmatter, vec_distance_cosine(c.embedding, :query)
+                FROM chunks AS c JOIN pages AS p
+                  ON p.filename = c.filename AND p.sha256_hash = c.sha256_hash
+            )
+            GROUP BY filename
+            ORDER BY distance, filename
+            """,
+            {"query": _vector_bytes(embedder.encode_query(query))},
         ).fetchall()
     finally:
         conn.close()
@@ -422,13 +518,13 @@ def _above_largest_drop(nearest: list[Ranked], *, min_drop: float) -> int:
 
 
 def forget(field_dir: Path, embedder: Embedder, filename: str) -> None:
-    """Drop one page's row, so a deleted page stops matching before the next refresh."""
+    """Drop one page's row and chunks, so a deleted page stops matching before the next refresh."""
     path = index_path(field_dir, embedder)
     if not path.is_file():
         return
     conn = _open(path)
     try:
-        conn.execute("DELETE FROM pages WHERE filename = ?", (filename,))
+        _delete_rows(conn=conn, filenames=[filename])
         conn.commit()
     finally:
         conn.close()

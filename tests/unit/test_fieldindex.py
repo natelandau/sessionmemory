@@ -15,6 +15,7 @@ from sessionmemory.lib import field, fieldindex, specs
 from sessionmemory.lib.embed import StubEmbedder
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 NOW = "2026-09-01T14:03:11Z"
@@ -155,16 +156,6 @@ def test_forget_without_an_index_is_a_noop(tmp_path):
     """Verify forgetting from a field that was never indexed creates no index."""
     fieldindex.forget(tmp_path, StubEmbedder(), "alpha.md")
     assert not fieldindex.index_path(tmp_path, StubEmbedder()).exists()
-
-
-def test_embedding_input_truncates_to_the_page_limit_on_a_character_boundary():
-    """Verify the embedding input is at most PAGE_LIMIT bytes and never splits a character."""
-    text = "é" * 5000  # 2 bytes each, 10000 bytes
-
-    truncated = fieldindex.embedding_input(text)
-
-    assert len(truncated.encode("utf-8")) <= field.PAGE_LIMIT
-    assert truncated == "é" * 4096
 
 
 def test_refresh_indexes_a_page_with_invalid_utf8_bytes(tmp_path):
@@ -360,8 +351,8 @@ def test_refresh_reembeds_every_spec_when_the_input_version_differs(tmp_path, mo
     assert fieldindex.refresh(directory, embedder).unchanged == 2
 
 
-def test_refresh_leaves_a_field_index_version_alone(tmp_path):
-    """Verify a field's index is neither stamped nor cleared by the specs input version."""
+def test_refresh_stamps_a_field_index_with_the_chunk_rule_version(tmp_path):
+    """Verify a field's index records the chunk rule that filled it and then reads as fresh."""
     directory = tmp_path / "learnings"
     directory.mkdir()
     _page(directory, "T")
@@ -371,8 +362,239 @@ def test_refresh_leaves_a_field_index_version_alone(tmp_path):
 
     result = fieldindex.refresh(directory, embedder)
 
+    assert _user_version(index) == field.CHUNK_RULE_VERSION
     assert (result.added, result.unchanged) == (0, 1)
-    assert _user_version(index) == 0
+
+
+def test_refresh_reembeds_every_page_when_the_chunk_rule_version_differs(tmp_path):
+    """Verify an index stamped with another chunk rule is cleared and every page re-embedded."""
+    directory = tmp_path / "learnings"
+    directory.mkdir()
+    _long_page(directory, "Long")
+    _page(directory, "Short")
+    embedder = StubEmbedder()
+    fieldindex.refresh(directory, embedder)
+    index = fieldindex.index_path(directory, embedder)
+    _set_user_version(index, field.CHUNK_RULE_VERSION + 1)
+
+    result = fieldindex.refresh(directory, embedder)
+
+    assert (result.added, result.unchanged) == (2, 0)
+    assert _user_version(index) == field.CHUNK_RULE_VERSION
+    assert [ordinal for _name, ordinal in _chunk_rows(index)] == [0, 1, 2, 3]
+
+
+def _long_body(sections: int) -> str:
+    return "".join(f"## H{n}\n\n{'x' * 3000}\n\n" for n in range(sections))
+
+
+def _long_page(directory: Path, title: str, sections: int = 8) -> Path:
+    return _page(directory, title, body=_long_body(sections))
+
+
+def _chunk_rows(index: Path) -> list[tuple[str, int]]:
+    conn = sqlite3.connect(index)
+    try:
+        return [
+            (row[0], row[1])
+            for row in conn.execute(
+                "SELECT filename, ordinal FROM chunks ORDER BY filename, ordinal"
+            )
+        ]
+    finally:
+        conn.close()
+
+
+def _hashes(index: Path, table: str) -> set[bytes]:
+    conn = sqlite3.connect(index)
+    try:
+        return {row[0] for row in conn.execute(f"SELECT sha256_hash FROM {table}")}  # noqa: S608
+    finally:
+        conn.close()
+
+
+def test_refresh_stores_chunks_only_for_a_long_page(tmp_path):
+    """Verify a long page gets chunks carrying its hash and a short page gets none."""
+    _long_page(tmp_path, "Long")
+    _page(tmp_path, "Short")
+    embedder = StubEmbedder()
+
+    fieldindex.refresh(tmp_path, embedder)
+
+    index = fieldindex.index_path(tmp_path, embedder)
+    assert _chunk_rows(index) == [("long.md", n) for n in range(4)]
+    conn = sqlite3.connect(index)
+    try:
+        page_hash = conn.execute(
+            "SELECT sha256_hash FROM pages WHERE filename = 'long.md'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert _hashes(index, "chunks") == {page_hash}
+
+
+def test_refresh_stores_no_chunks_for_a_long_spec(tmp_path):
+    """Verify a spec over the page limit is embedded by its derived input alone."""
+    directory = tmp_path / "specs"
+    _spec(directory, "2026-10-03-long.md", "# Long\n\n" + _long_body(8))
+    embedder = StubEmbedder()
+
+    fieldindex.refresh(directory, embedder)
+
+    assert _chunk_rows(fieldindex.index_path(directory, embedder)) == []
+
+
+def test_refresh_stores_no_chunks_for_a_short_page_with_invalid_utf8(tmp_path):
+    """Verify the page limit is measured on the file's bytes, not on its decoded text."""
+    # Each invalid byte decodes to a 3-byte replacement character, so the text passes the
+    # limit while the file stays within it.
+    raw = b"---\ntitle: t\nsummary: s\n---\n" + b"\xff" * 4000
+    assert len(raw) <= field.PAGE_LIMIT
+    (tmp_path / "invalid.md").write_bytes(raw)
+    embedder = StubEmbedder()
+
+    fieldindex.refresh(tmp_path, embedder)
+
+    assert _chunk_rows(fieldindex.index_path(tmp_path, embedder)) == []
+
+
+class _WriterCheckingEmbedder(StubEmbedder):
+    """Asserts, while embedding, that another connection can still write the index."""
+
+    def __init__(self, index: Path) -> None:
+        super().__init__()
+        self.index = index
+
+    def encode_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        other = sqlite3.connect(self.index, isolation_level=None)
+        try:
+            other.execute("PRAGMA busy_timeout = 0")
+            other.execute("BEGIN IMMEDIATE")
+            other.execute("ROLLBACK")
+        finally:
+            other.close()
+        return super().encode_documents(texts)
+
+
+@pytest.mark.parametrize("outdated", [False, True], ids=["current-rule", "outdated-rule"])
+def test_refresh_holds_no_write_lock_while_embedding(tmp_path, outdated):
+    """Verify a concurrent refresh is not locked out for as long as the model takes."""
+    path = _long_page(tmp_path, "Long")
+    _page(tmp_path, "Gone")
+    fieldindex.refresh(tmp_path, StubEmbedder())
+    field.write_page(path, field.read_page(path).meta, _long_body(5))
+    (tmp_path / "gone.md").unlink()
+    index = fieldindex.index_path(tmp_path, StubEmbedder())
+    if outdated:
+        _set_user_version(index, field.CHUNK_RULE_VERSION + 1)
+
+    fieldindex.refresh(tmp_path, _WriterCheckingEmbedder(index))
+
+    assert _hashes(index, "chunks") == _hashes(index, "pages")
+    assert {name for name, _ordinal in _chunk_rows(index)} == {"long.md"}
+
+
+def test_refresh_replaces_chunks_when_a_long_page_changes(tmp_path):
+    """Verify a rewritten long page ends with chunks for its new content only."""
+    path = _long_page(tmp_path, "Long")
+    embedder = StubEmbedder()
+    fieldindex.refresh(tmp_path, embedder)
+    field.write_page(path, field.read_page(path).meta, _long_body(5))
+
+    fieldindex.refresh(tmp_path, embedder)
+
+    index = fieldindex.index_path(tmp_path, embedder)
+    assert _chunk_rows(index) == [("long.md", n) for n in range(3)]
+    assert _hashes(index, "chunks") == _hashes(index, "pages")
+
+
+def test_refresh_rebuilds_chunks_that_lack_the_page_hash(tmp_path):
+    """Verify an unchanged long page whose chunks another writer left behind is re-chunked."""
+    _long_page(tmp_path, "Long")
+    embedder = StubEmbedder()
+    fieldindex.refresh(tmp_path, embedder)
+    index = fieldindex.index_path(tmp_path, embedder)
+    conn = sqlite3.connect(index)
+    try:
+        conn.execute("UPDATE chunks SET sha256_hash = ?", (bytes(32),))
+        conn.commit()
+    finally:
+        conn.close()
+
+    result = fieldindex.refresh(tmp_path, embedder)
+
+    assert (result.updated, result.unchanged) == (1, 0)
+    assert _chunk_rows(index) == [("long.md", n) for n in range(4)]
+    assert _hashes(index, "chunks") == _hashes(index, "pages")
+
+
+def test_refresh_drops_chunks_when_a_page_shrinks_or_goes(tmp_path):
+    """Verify chunks leave with a page that became short or was deleted."""
+    shrinking = _long_page(tmp_path, "Shrinking")
+    deleted = _long_page(tmp_path, "Deleted")
+    embedder = StubEmbedder()
+    fieldindex.refresh(tmp_path, embedder)
+    field.write_page(shrinking, field.read_page(shrinking).meta, "x" * 100)
+    deleted.unlink()
+
+    fieldindex.refresh(tmp_path, embedder)
+
+    assert _chunk_rows(fieldindex.index_path(tmp_path, embedder)) == []
+
+
+def test_forget_removes_a_pages_chunks(tmp_path):
+    """Verify forgetting a page removes its chunks with its row."""
+    _long_page(tmp_path, "Long")
+    embedder = StubEmbedder()
+    fieldindex.refresh(tmp_path, embedder)
+
+    fieldindex.forget(tmp_path, embedder, "long.md")
+
+    assert _chunk_rows(fieldindex.index_path(tmp_path, embedder)) == []
+
+
+def test_refresh_indexes_a_long_page_with_unparsable_frontmatter(tmp_path):
+    """Verify a long page whose frontmatter cannot be parsed is still chunked."""
+    (tmp_path / "broken.md").write_text("---\ntitle: [\n---\n" + "x\n\n" * 5000, encoding="utf-8")
+    embedder = StubEmbedder()
+
+    result = fieldindex.refresh(tmp_path, embedder)
+
+    assert result.added == 1
+    assert len(_chunk_rows(fieldindex.index_path(tmp_path, embedder))) >= 2
+
+
+def test_rank_pages_finds_a_long_page_by_its_last_chunk(tmp_path):
+    """Verify a query matching only a late chunk ranks its long page first."""
+    long_path = _long_page(tmp_path, "Long")
+    for title in ("One", "Two", "Three"):
+        _page(tmp_path, title)
+    query = field.chunk_inputs(long_path.read_text(encoding="utf-8"))[-1]
+
+    ranking = fieldindex.rank_pages(tmp_path, StubEmbedder(), query)
+
+    assert len(ranking) == 4
+    assert ranking[0].filename == "long.md"
+    assert ranking[0].distance == pytest.approx(0.0, abs=1e-6)
+
+
+def test_rank_pages_ignores_chunks_of_another_version_of_the_page(tmp_path, monkeypatch):
+    """Verify chunks whose hash differs from the page row's hash do not rank the page."""
+    long_path = _long_page(tmp_path, "Long")
+    embedder = StubEmbedder()
+    fieldindex.refresh(tmp_path, embedder)
+    conn = sqlite3.connect(fieldindex.index_path(tmp_path, embedder))
+    try:
+        conn.execute("UPDATE pages SET sha256_hash = ?", (bytes(32),))
+        conn.commit()
+    finally:
+        conn.close()
+    monkeypatch.setattr(fieldindex, "_refresh", lambda *_args, **_kwargs: None)
+    query = field.chunk_inputs(long_path.read_text(encoding="utf-8"))[-1]
+
+    ranking = fieldindex.rank_pages(tmp_path, embedder, query)
+
+    assert ranking[0].distance > 0.1
 
 
 def _ranking(*distances: float) -> list[fieldindex.Ranked]:

@@ -221,3 +221,102 @@ def test_write_page_leaves_an_equivalent_file_untouched(tmp_path):
     field.write_page(path, page.meta, page.body)
 
     assert path.stat().st_mtime_ns == before
+
+
+def _section(name: str, size: int) -> str:
+    head = f"## {name}\n"
+    return head + "a" * (size - len(head) - 1) + "\n"
+
+
+_SECTIONS_BODY = "".join(_section(f"H{i}", 3000) for i in range(8))
+_SECTIONS_TEXT = f"---\ntitle: T\nsummary: S\n---\n{_SECTIONS_BODY}"
+_PARAGRAPHS_TEXT = "## H\n" + "\n".join(f"P{i:02d} " + "b" * 994 + "\n" for i in range(20))
+
+
+_HUGE_SUMMARY_TEXT = f"---\nsummary: {'s' * 6000}\n---\n" + "d" * 10000
+_BAD_FRONTMATTER_TEXT = "---\ntitle: [\n---\n" + "x\n\n" * 5000
+
+
+def test_chunk_inputs_is_empty_for_a_page_within_the_limit():
+    """Verify a page that fits the limit gets no chunks, since its own vector covers it."""
+    prefix = "---\ntitle: T\n---\n"
+
+    assert field.chunk_inputs(prefix + "c" * (field.PAGE_LIMIT - len(prefix))) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "header", "body"),
+    [
+        pytest.param(_SECTIONS_TEXT, "T\nS\n\n", _SECTIONS_BODY, id="sections"),
+        pytest.param(
+            _SECTIONS_TEXT.replace("\n", "\r\n"),
+            "T\nS\n\n",
+            _SECTIONS_BODY,
+            id="crlf",
+        ),
+        pytest.param(_PARAGRAPHS_TEXT, "", _PARAGRAPHS_TEXT, id="paragraphs"),
+        pytest.param("\u00e9" * 10000, "", "\u00e9" * 10000, id="one-long-line"),
+        pytest.param(
+            _HUGE_SUMMARY_TEXT,
+            "s" * (field.PAGE_LIMIT // 2 - 2) + "\n\n",
+            "d" * 10000,
+            id="huge-header",
+        ),
+        pytest.param(_BAD_FRONTMATTER_TEXT, "", _BAD_FRONTMATTER_TEXT, id="bad-frontmatter"),
+    ],
+)
+def test_chunk_inputs_cover_the_body_within_the_limit(text, header, body):
+    """Verify every chunk fits the limit and starts with the header, and the chunks rejoin to the body."""
+    inputs = field.chunk_inputs(text)
+
+    assert all(len(item.encode("utf-8")) <= field.PAGE_LIMIT for item in inputs)
+    assert all(item.startswith(header) for item in inputs)
+    parts = [item.removeprefix(header) for item in inputs]
+    assert "".join(parts) == body
+    assert not any("\ufffd" in part for part in parts)
+
+
+def test_chunk_inputs_pack_whole_sections():
+    """Verify sections that fit are kept whole, two to a chunk."""
+    parts = [item.removeprefix("T\nS\n\n") for item in field.chunk_inputs(_SECTIONS_TEXT)]
+
+    assert len(parts) == 4
+    assert all(part.startswith("## H") for part in parts)
+    assert all(part.count("## H") == 2 for part in parts)
+
+
+@pytest.mark.parametrize(("fence", "inner_fence"), [("```", "~~~"), ("~~~~", "~~~")])
+def test_chunk_inputs_never_split_at_a_hash_line_inside_a_code_fence(fence, inner_fence):
+    """Verify a `#` line in a fenced code block is code, so its section stays whole."""
+    first = "## A\n" + "a" * 3000 + "\n"
+    second = (
+        f"## B\n{fence}\n{inner_fence}\n"
+        + "b" * 3000
+        + "\n# a shell comment\n"
+        + "c" * 3000
+        + f"\n{fence}\n"
+    )
+    text = f"---\ntitle: T\nsummary: S\n---\n{first}{second}"
+
+    parts = [item.removeprefix("T\nS\n\n") for item in field.chunk_inputs(text)]
+
+    assert parts == [first, second]
+
+
+def test_chunk_inputs_split_a_long_section_at_blank_lines():
+    """Verify a section over the limit is cut between paragraphs, never inside one."""
+    inputs = field.chunk_inputs(_PARAGRAPHS_TEXT)
+
+    assert len(inputs) > 1
+    assert inputs[0].startswith("## H\n")
+    assert all(item.startswith("P") for item in inputs[1:])
+
+
+def test_truncate_utf8_cuts_to_the_limit_on_a_character_boundary():
+    """Verify the truncated text is at most the limit in bytes and never splits a character."""
+    text = "é" * 5000  # 2 bytes each, 10000 bytes
+
+    truncated = field.truncate_utf8(text, field.PAGE_LIMIT)
+
+    assert len(truncated.encode("utf-8")) <= field.PAGE_LIMIT
+    assert truncated == "é" * 4096

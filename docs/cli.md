@@ -1391,6 +1391,9 @@ sessions, where every page sits near the median. Measured on 120 labeled queries
 the learnings and logs of six real projects, these numbers returned a hit for 1 of 42
 queries that had no answer and missed 19 of 78 answers.
 
+A learning or a log that is longer than 8192 bytes matches a query through any part of
+its text, not only through its first 8192 bytes.
+
 Search refreshes the field's index before it queries, so a page written moments ago is
 found without a `sessionmemory reindex` first. The first search on a machine downloads the
 embedding model, about 520MB.
@@ -1561,7 +1564,7 @@ all for a script.
     you to remember something about this project, or to keep a learning now, never
     use your own memory files: `sessionmemory new learning --title "..." --summary "..." --cwd .`
     creates the page and prints the path to write prose into. Title and summary state
-    the fact, not the topic. Keep a page under 8KB; more detail is another page.
+    the fact, not the topic. Keep a learning under 8KB; more detail is another learning.
 
 ## What this project knows
 
