@@ -38,32 +38,32 @@ def _write_raw_registry(tmp_path, toml_text: str) -> None:
 @pytest.mark.parametrize(
     "url",
     [
-        "ssh://git@gitea.example.org:2222/nate/gx.git",
-        "git@gitea.example.org:nate/gx.git",
-        "https://gitea.example.org/nate/gx.git",
-        "https://gitea.example.org/nate/gx",
-        "HTTPS://Gitea.Example.org/nate/GX.git",
+        "ssh://git@gitea.example.org:2222/example/ledger-cli.git",
+        "git@gitea.example.org:example/ledger-cli.git",
+        "https://gitea.example.org/example/ledger-cli.git",
+        "https://gitea.example.org/example/ledger-cli",
+        "HTTPS://Gitea.Example.org/example/LEDGER-CLI.git",
     ],
 )
 def test_normalize_remote_collapses_equivalent_urls(url):
     """Reduce every spelling of one repository to the same key."""
-    assert normalize_remote(url) == "gitea.example.org/nate/gx"
+    assert normalize_remote(url) == "gitea.example.org/example/ledger-cli"
 
 
 def test_normalize_remote_keeps_distinct_repositories_distinct():
     """Do not collapse two different repositories onto one key."""
-    a = normalize_remote("git@github.com:nate/gx.git")
-    b = normalize_remote("git@github.com:nate/ezbak.git")
+    a = normalize_remote("git@github.com:example/ledger-cli.git")
+    b = normalize_remote("git@github.com:example/backup-tool.git")
     assert a != b
 
 
 def test_save_then_load_round_trips(tmp_path):
     """Write the registry and read back an equal structure."""
     projects = {
-        "gx": Project(
-            slug="gx",
-            remotes=("github.com/nate/gx",),
-            root="/Users/nate/repos/gx",
+        "ledger-cli": Project(
+            slug="ledger-cli",
+            remotes=("github.com/example/ledger-cli",),
+            root="/Users/dev/repos/ledger-cli",
         )
     }
     save(tmp_path, projects)
@@ -72,22 +72,36 @@ def test_save_then_load_round_trips(tmp_path):
 
 def test_save_keeps_roots_out_of_the_registry_file(tmp_path):
     """Verify roots go to the machine-local file, never to the shared registry."""
-    save(tmp_path, {"gx": Project(slug="gx", remotes=("github.com/nate/gx",), root="/r/gx")})
+    save(
+        tmp_path,
+        {
+            "ledger-cli": Project(
+                slug="ledger-cli", remotes=("github.com/example/ledger-cli",), root="/r/ledger-cli"
+            )
+        },
+    )
 
     text = (tmp_path / SYSTEM_DIR / REGISTRY_FILE).read_text(encoding="utf-8")
     assert "root" not in text
-    assert roots.load(tmp_path) == {"gx": "/r/gx"}
+    assert roots.load(tmp_path) == {"ledger-cli": "/r/ledger-cli"}
 
 
 def test_another_machine_sees_no_root(tmp_path, switch_machine):
     """Verify a project registered elsewhere has its remotes but no root here."""
-    save(tmp_path, {"gx": Project(slug="gx", remotes=("github.com/nate/gx",), root="/r/gx")})
+    save(
+        tmp_path,
+        {
+            "ledger-cli": Project(
+                slug="ledger-cli", remotes=("github.com/example/ledger-cli",), root="/r/ledger-cli"
+            )
+        },
+    )
     switch_machine()
 
-    project = load(tmp_path)["gx"]
+    project = load(tmp_path)["ledger-cli"]
 
     assert project.root == ""
-    assert project.remotes == ("github.com/nate/gx",)
+    assert project.remotes == ("github.com/example/ledger-cli",)
 
 
 @pytest.mark.parametrize(
@@ -104,19 +118,19 @@ def test_load_migrates_a_legacy_root(tmp_path, legacy_exists, recorded, expected
     if legacy_exists:
         legacy.mkdir()
     if recorded is not None:
-        roots.update(tmp_path, {"gx": recorded})
-    _write_raw_registry(tmp_path, f'[projects.gx]\nremotes = []\nroot = "{legacy}"\n')
+        roots.update(tmp_path, {"ledger-cli": recorded})
+    _write_raw_registry(tmp_path, f'[projects.ledger-cli]\nremotes = []\nroot = "{legacy}"\n')
 
     want = str(legacy) if expected == "legacy" else expected
-    assert load(tmp_path)["gx"].root == want
-    assert roots.load(tmp_path).get("gx", "") == want
+    assert load(tmp_path)["ledger-cli"].root == want
+    assert roots.load(tmp_path).get("ledger-cli", "") == want
 
 
 @pytest.mark.parametrize("registered", [True, False])
 def test_load_reports_a_malformed_roots_file(tmp_path, registered):
     """Verify a broken roots file is reported as itself, with or without a registry."""
     if registered:
-        save(tmp_path, {"gx": Project(slug="gx", remotes=(), root="/r/gx")})
+        save(tmp_path, {"ledger-cli": Project(slug="ledger-cli", remotes=(), root="/r/ledger-cli")})
     roots.roots_path().parent.mkdir(parents=True, exist_ok=True)
     roots.roots_path().write_text("not = valid = toml\n", encoding="utf-8")
 
@@ -137,7 +151,7 @@ def test_root_exists(tmp_path, monkeypatch, root, expected):
     (tmp_path / "here-too").mkdir()
     value = {"": "", "relative": "here-too"}.get(root, str(tmp_path / root))
 
-    assert Project(slug="gx", remotes=(), root=value).root_exists is expected
+    assert Project(slug="ledger-cli", remotes=(), root=value).root_exists is expected
 
 
 def test_load_missing_registry_returns_empty(tmp_path):
@@ -154,17 +168,19 @@ def test_save_creates_the_system_directory(tmp_path):
 def test_find_by_remote_matches_any_remote(tmp_path):
     """Match a project when any one of its remotes matches any candidate."""
     projects = {
-        "gx": Project(slug="gx", remotes=("github.com/nate/gx",), root="/r/gx"),
+        "ledger-cli": Project(
+            slug="ledger-cli", remotes=("github.com/example/ledger-cli",), root="/r/ledger-cli"
+        ),
     }
-    assert find_by_remote(projects, ["github.com/nate/gx"]).slug == "gx"
-    assert find_by_remote(projects, ["github.com/nate/other"]) is None
+    assert find_by_remote(projects, ["github.com/example/ledger-cli"]).slug == "ledger-cli"
+    assert find_by_remote(projects, ["github.com/example/other"]) is None
 
 
 def test_find_by_root_matches_exactly(tmp_path):
     """Match a project by its recorded repository root."""
-    projects = {"gx": Project(slug="gx", remotes=(), root="/r/gx")}
-    assert find_by_root(projects, "/r/gx").slug == "gx"
-    assert find_by_root(projects, "/r/gx/sub") is None
+    projects = {"ledger-cli": Project(slug="ledger-cli", remotes=(), root="/r/ledger-cli")}
+    assert find_by_root(projects, "/r/ledger-cli").slug == "ledger-cli"
+    assert find_by_root(projects, "/r/ledger-cli/sub") is None
 
 
 def test_find_by_root_matches_through_a_symlink(tmp_path):
@@ -182,8 +198,8 @@ def test_find_by_root_matches_through_a_symlink(tmp_path):
     except OSError:
         pytest.skip("platform does not support symlinks")
 
-    projects = {"gx": Project(slug="gx", remotes=(), root=str(link))}
-    assert find_by_root(projects, str(real_dir)).slug == "gx"
+    projects = {"ledger-cli": Project(slug="ledger-cli", remotes=(), root=str(link))}
+    assert find_by_root(projects, str(real_dir)).slug == "ledger-cli"
 
 
 def test_find_by_root_ignores_empty_query():
@@ -193,33 +209,33 @@ def test_find_by_root_ignores_empty_query():
     guard an empty query would match whatever directory the process happens to be
     running in.
     """
-    projects = {"gx": Project(slug="gx", remotes=(), root="")}
+    projects = {"ledger-cli": Project(slug="ledger-cli", remotes=(), root="")}
     assert find_by_root(projects, "") is None
 
 
 def test_find_by_root_skips_a_relative_root(tmp_path, monkeypatch):
     """Never measure a hand-edited relative root from wherever the process is running."""
     monkeypatch.chdir(tmp_path)
-    projects = {"gx": Project(slug="gx", remotes=(), root="relative/gx")}
-    assert find_by_root(projects, str(tmp_path / "relative" / "gx")) is None
+    projects = {"ledger-cli": Project(slug="ledger-cli", remotes=(), root="relative/ledger-cli")}
+    assert find_by_root(projects, str(tmp_path / "relative" / "ledger-cli")) is None
 
 
 def test_find_by_root_handles_a_root_that_no_longer_exists_on_disk(tmp_path):
     """Do not raise when a stored root has since been deleted."""
     projects = {
-        "gx": Project(slug="gx", remotes=(), root=str(tmp_path / "gone")),
+        "ledger-cli": Project(slug="ledger-cli", remotes=(), root=str(tmp_path / "gone")),
     }
-    assert find_by_root(projects, str(tmp_path / "gone")).slug == "gx"
+    assert find_by_root(projects, str(tmp_path / "gone")).slug == "ledger-cli"
     assert find_by_root(projects, str(tmp_path / "elsewhere")) is None
 
 
 def test_find_by_path_prefix_matches_a_root_and_its_descendants():
     """Match the root itself and any directory beneath it."""
-    projects = {"gx": Project(slug="gx", remotes=(), root="/r/gx")}
-    assert find_by_path_prefix(projects, "/r/gx").slug == "gx"
-    assert find_by_path_prefix(projects, "/r/gx/a/b/c").slug == "gx"
+    projects = {"ledger-cli": Project(slug="ledger-cli", remotes=(), root="/r/ledger-cli")}
+    assert find_by_path_prefix(projects, "/r/ledger-cli").slug == "ledger-cli"
+    assert find_by_path_prefix(projects, "/r/ledger-cli/a/b/c").slug == "ledger-cli"
     assert find_by_path_prefix(projects, "/r/other") is None
-    assert find_by_path_prefix(projects, "/r/gx-adjacent") is None
+    assert find_by_path_prefix(projects, "/r/ledger-cli-adjacent") is None
 
 
 def test_find_under_root_lists_other_absolute_roots_beneath_it():
@@ -256,22 +272,22 @@ def test_find_by_path_prefix_matches_through_a_symlink(tmp_path):
     except OSError:
         pytest.skip("platform does not support symlinks")
 
-    projects = {"gx": Project(slug="gx", remotes=(), root=str(link))}
-    assert find_by_path_prefix(projects, str(real_dir / "sub")).slug == "gx"
+    projects = {"ledger-cli": Project(slug="ledger-cli", remotes=(), root=str(link))}
+    assert find_by_path_prefix(projects, str(real_dir / "sub")).slug == "ledger-cli"
 
 
 def test_find_by_path_prefix_ignores_empty_values():
     """Never let an empty query or an empty stored root produce a match."""
-    projects = {"gx": Project(slug="gx", remotes=(), root="")}
+    projects = {"ledger-cli": Project(slug="ledger-cli", remotes=(), root="")}
     assert find_by_path_prefix(projects, "") is None
-    assert find_by_path_prefix(projects, "/r/gx") is None
+    assert find_by_path_prefix(projects, "/r/ledger-cli") is None
 
 
 def test_find_by_path_prefix_skips_a_relative_root(tmp_path, monkeypatch):
     """Never measure a hand-edited relative root from wherever the process is running."""
     monkeypatch.chdir(tmp_path)
-    projects = {"gx": Project(slug="gx", remotes=(), root="relative/gx")}
-    assert find_by_path_prefix(projects, str(tmp_path / "relative" / "gx" / "sub")) is None
+    projects = {"ledger-cli": Project(slug="ledger-cli", remotes=(), root="relative/ledger-cli")}
+    assert find_by_path_prefix(projects, str(tmp_path / "relative" / "ledger-cli" / "sub")) is None
 
 
 def test_find_by_path_prefix_breaks_a_tie_on_slug_order():
@@ -292,8 +308,8 @@ def test_load_rejects_non_table_top_level_projects(tmp_path):
 
 def test_load_rejects_non_table_entry(tmp_path):
     """Reject an entry written as a scalar instead of a table."""
-    _write_raw_registry(tmp_path, "[projects]\ngx = 1\n")
-    with pytest.raises(RegistryError, match="gx"):
+    _write_raw_registry(tmp_path, "[projects]\nledger-cli = 1\n")
+    with pytest.raises(RegistryError, match="ledger-cli"):
         load(tmp_path)
 
 
@@ -301,7 +317,7 @@ def test_load_rejects_remotes_that_are_not_a_list(tmp_path):
     """Reject a `remotes` field written as a bare string instead of a list."""
     _write_raw_registry(
         tmp_path,
-        '[projects.gx]\nremotes = "github.com/nate/gx"\nroot = "/r/gx"\n',
+        '[projects.ledger-cli]\nremotes = "github.com/example/ledger-cli"\nroot = "/r/ledger-cli"\n',
     )
     with pytest.raises(RegistryError, match="remotes"):
         load(tmp_path)
@@ -309,7 +325,7 @@ def test_load_rejects_remotes_that_are_not_a_list(tmp_path):
 
 def test_load_rejects_root_that_is_not_a_string(tmp_path):
     """Reject a `root` field written as a number instead of a string."""
-    _write_raw_registry(tmp_path, "[projects.gx]\nroot = 1\n")
+    _write_raw_registry(tmp_path, "[projects.ledger-cli]\nroot = 1\n")
     with pytest.raises(RegistryError, match="root"):
         load(tmp_path)
 
@@ -366,39 +382,42 @@ def test_load_ignores_a_legacy_tags_key(tmp_path):
 
 def test_save_then_load_round_trips_the_review_date(tmp_path):
     """Verify the review date survives a save and load and is written as a string."""
-    save(tmp_path, {"gx": Project(slug="gx", remotes=(), root="/r", reviewed="2026-10-13")})
+    save(
+        tmp_path,
+        {"ledger-cli": Project(slug="ledger-cli", remotes=(), root="/r", reviewed="2026-10-13")},
+    )
 
-    assert load(tmp_path)["gx"].reviewed == "2026-10-13"
+    assert load(tmp_path)["ledger-cli"].reviewed == "2026-10-13"
     text = (tmp_path / SYSTEM_DIR / REGISTRY_FILE).read_text(encoding="utf-8")
     assert 'reviewed = "2026-10-13"' in text
 
 
 def test_save_omits_an_empty_review_date(tmp_path):
     """Verify a project never reviewed leaves no key in the file."""
-    save(tmp_path, {"gx": Project(slug="gx", remotes=(), root="/r")})
+    save(tmp_path, {"ledger-cli": Project(slug="ledger-cli", remotes=(), root="/r")})
 
     text = (tmp_path / SYSTEM_DIR / REGISTRY_FILE).read_text(encoding="utf-8")
     assert "reviewed" not in text
-    assert load(tmp_path)["gx"].reviewed == ""
+    assert load(tmp_path)["ledger-cli"].reviewed == ""
 
 
 def test_load_reads_a_bare_toml_date_as_an_iso_string(tmp_path):
     """Verify an unquoted TOML date is read as its `YYYY-MM-DD` string."""
-    _write_raw_registry(tmp_path, "[projects.gx]\nreviewed = 2026-08-01\n")
-    assert load(tmp_path)["gx"].reviewed == "2026-08-01"
+    _write_raw_registry(tmp_path, "[projects.ledger-cli]\nreviewed = 2026-08-01\n")
+    assert load(tmp_path)["ledger-cli"].reviewed == "2026-08-01"
 
 
 def test_load_reads_a_bare_toml_datetime_as_its_date(tmp_path):
     """Verify an unquoted TOML datetime keeps only its date."""
-    _write_raw_registry(tmp_path, "[projects.gx]\nreviewed = 2026-08-01T09:30:00\n")
-    assert load(tmp_path)["gx"].reviewed == "2026-08-01"
+    _write_raw_registry(tmp_path, "[projects.ledger-cli]\nreviewed = 2026-08-01T09:30:00\n")
+    assert load(tmp_path)["ledger-cli"].reviewed == "2026-08-01"
 
 
 @pytest.mark.parametrize("value", ["5", "true", "09:30:00", '["2026-08-01"]'])
 def test_load_treats_any_other_review_value_as_never_reviewed(tmp_path, value):
     """Verify a review value that is neither a string nor a date reads as never reviewed."""
-    _write_raw_registry(tmp_path, f"[projects.gx]\nreviewed = {value}\n")
-    assert load(tmp_path)["gx"].reviewed == ""
+    _write_raw_registry(tmp_path, f"[projects.ledger-cli]\nreviewed = {value}\n")
+    assert load(tmp_path)["ledger-cli"].reviewed == ""
 
 
 def test_mark_reviewed_sets_only_that_project(tmp_path):
@@ -482,7 +501,7 @@ def test_two_locked_writers_in_sequence_keep_both_entries(tmp_path):
 
 
 _TWO_PROJECTS = {
-    "gx": Project(slug="gx", remotes=("github.com/nate/gx",), root=""),
+    "ledger-cli": Project(slug="ledger-cli", remotes=("github.com/example/ledger-cli",), root=""),
     "fork": Project(slug="fork", remotes=("github.com/up/fork",), root=""),
 }
 
@@ -490,21 +509,26 @@ _TWO_PROJECTS = {
 @pytest.mark.parametrize(
     ("remotes", "addable", "owned_elsewhere", "unconfirmed"),
     [
-        (("github.com/nate/gx",), (), (), ()),
-        (("github.com/nate/gx", "gitlab.com/nate/gx"), ("gitlab.com/nate/gx",), (), ()),
+        (("github.com/example/ledger-cli",), (), (), ()),
         (
-            ("github.com/nate/gx", "github.com/up/fork"),
+            ("github.com/example/ledger-cli", "gitlab.com/example/ledger-cli"),
+            ("gitlab.com/example/ledger-cli",),
+            (),
+            (),
+        ),
+        (
+            ("github.com/example/ledger-cli", "github.com/up/fork"),
             (),
             (registry.OwnedRemote(remote="github.com/up/fork", owner="fork"),),
             (),
         ),
         (
-            ("gitlab.com/nate/gx", "github.com/up/fork"),
+            ("gitlab.com/example/ledger-cli", "github.com/up/fork"),
             (),
             (registry.OwnedRemote(remote="github.com/up/fork", owner="fork"),),
-            ("gitlab.com/nate/gx",),
+            ("gitlab.com/example/ledger-cli",),
         ),
-        (("gitlab.com/nate/gx",), (), (), ("gitlab.com/nate/gx",)),
+        (("gitlab.com/example/ledger-cli",), (), (), ("gitlab.com/example/ledger-cli",)),
         ((), (), (), ()),
     ],
 )
@@ -512,7 +536,7 @@ def test_unlisted_remotes_sorts_each_remote_the_entry_lacks(
     remotes, addable, owned_elsewhere, unconfirmed
 ):
     """Offer a remote only to a project the checkout shares a remote with, and no other owns."""
-    found = registry.unlisted_remotes(projects=_TWO_PROJECTS, slug="gx", remotes=remotes)
+    found = registry.unlisted_remotes(projects=_TWO_PROJECTS, slug="ledger-cli", remotes=remotes)
 
     assert found.addable == addable
     assert found.owned_elsewhere == owned_elsewhere
@@ -521,24 +545,38 @@ def test_unlisted_remotes_sorts_each_remote_the_entry_lacks(
 
 def test_unlisted_remotes_offers_every_remote_to_an_entry_with_none():
     """Add a first remote to a project registered before it had one."""
-    projects = {"gx": Project(slug="gx", remotes=(), root="")}
+    projects = {"ledger-cli": Project(slug="ledger-cli", remotes=(), root="")}
 
-    found = registry.unlisted_remotes(projects=projects, slug="gx", remotes=["github.com/nate/gx"])
+    found = registry.unlisted_remotes(
+        projects=projects, slug="ledger-cli", remotes=["github.com/example/ledger-cli"]
+    )
 
-    assert found.addable == ("github.com/nate/gx",)
+    assert found.addable == ("github.com/example/ledger-cli",)
     assert found.unconfirmed == ()
 
 
 def test_add_remotes_appends_and_saves(tmp_path):
     """Store a remote the project gained after registration, after the ones it had."""
-    save(tmp_path, {"gx": Project(slug="gx", remotes=("gitea.lan/nate/gx",), root="")})
-
-    added = registry.add_remotes(
-        vault=tmp_path, slug="gx", remotes=["gitea.lan/nate/gx", "github.com/nate/gx"]
+    save(
+        tmp_path,
+        {
+            "ledger-cli": Project(
+                slug="ledger-cli", remotes=("gitea.lan/example/ledger-cli",), root=""
+            )
+        },
     )
 
-    assert added == ("github.com/nate/gx",)
-    assert load(tmp_path)["gx"].remotes == ("gitea.lan/nate/gx", "github.com/nate/gx")
+    added = registry.add_remotes(
+        vault=tmp_path,
+        slug="ledger-cli",
+        remotes=["gitea.lan/example/ledger-cli", "github.com/example/ledger-cli"],
+    )
+
+    assert added == ("github.com/example/ledger-cli",)
+    assert load(tmp_path)["ledger-cli"].remotes == (
+        "gitea.lan/example/ledger-cli",
+        "github.com/example/ledger-cli",
+    )
 
 
 def test_add_remotes_does_not_write_when_nothing_is_missing(tmp_path, monkeypatch):
@@ -550,7 +588,12 @@ def test_add_remotes_does_not_write_when_nothing_is_missing(tmp_path, monkeypatc
 
     monkeypatch.setattr(registry, "save", refuse)
 
-    assert registry.add_remotes(vault=tmp_path, slug="gx", remotes=["github.com/nate/gx"]) == ()
+    assert (
+        registry.add_remotes(
+            vault=tmp_path, slug="ledger-cli", remotes=["github.com/example/ledger-cli"]
+        )
+        == ()
+    )
 
 
 def test_add_remotes_rejects_an_unregistered_slug(tmp_path):
@@ -558,4 +601,4 @@ def test_add_remotes_rejects_an_unregistered_slug(tmp_path):
     save(tmp_path, _TWO_PROJECTS)
 
     with pytest.raises(RegistryError, match="'nope' is not registered"):
-        registry.add_remotes(vault=tmp_path, slug="nope", remotes=["github.com/nate/nope"])
+        registry.add_remotes(vault=tmp_path, slug="nope", remotes=["github.com/example/nope"])

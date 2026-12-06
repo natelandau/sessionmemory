@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 def _github(fixture: Fixture) -> Repository:
-    _git(fixture.clone, "remote", "set-url", "origin", "git@github.com:Nate/Demo.git")
+    _git(fixture.clone, "remote", "set-url", "origin", "git@github.com:Example/Demo.git")
     return Repository(fixture.clone)
 
 
@@ -117,9 +117,9 @@ def test_describe_gives_short_sha_and_subject(repo):
 
 def test_github_slug_parses_github_remotes_only(repo):
     """Verify only a github.com origin yields a slug."""
-    assert _github(repo).github_slug() == "nate/demo"
+    assert _github(repo).github_slug() == "example/demo"
 
-    _git(repo.clone, "remote", "set-url", "origin", "git@example.org:nate/demo.git")
+    _git(repo.clone, "remote", "set-url", "origin", "git@example.org:example/demo.git")
     assert Repository(repo.clone).github_slug() is None
 
 

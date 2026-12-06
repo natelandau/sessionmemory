@@ -8,7 +8,7 @@ import pytest
 
 from sessionmemory.lib.gitinfo import git_context, run_git
 
-REMOTE = "ssh://git@gitea.example.org:2222/nate/demo.git"
+REMOTE = "ssh://git@gitea.example.org:2222/example/demo.git"
 
 
 def _run(*args: str, cwd) -> None:
@@ -32,7 +32,7 @@ def test_context_in_a_plain_checkout(repo):
     ctx = git_context(repo)
     assert ctx.repo_root == repo
     assert not ctx.is_worktree
-    assert "gitea.example.org/nate/demo" in ctx.remotes
+    assert "gitea.example.org/example/demo" in ctx.remotes
 
 
 def test_context_from_a_subdirectory(repo):
@@ -55,7 +55,7 @@ def test_worktree_reports_the_parent_repository_root(repo, tmp_path):
     assert ctx.repo_root == repo
     assert ctx.worktree_root == worktree
     assert ctx.is_worktree
-    assert "gitea.example.org/nate/demo" in ctx.remotes
+    assert "gitea.example.org/example/demo" in ctx.remotes
 
 
 def test_a_submodule_reports_its_own_working_tree(repo, tmp_path):
@@ -112,7 +112,7 @@ def test_remotes_come_only_from_this_repository(repo, tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
 
     remotes = git_context(repo).remotes
-    assert remotes == ("gitea.example.org/nate/demo",)
+    assert remotes == ("gitea.example.org/example/demo",)
 
 
 def test_context_outside_a_repository(tmp_path):

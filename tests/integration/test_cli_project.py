@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 runner = CliRunner()
-REMOTE = "ssh://git@gitea.example.org:2222/nate/demo.git"
+REMOTE = "ssh://git@gitea.example.org:2222/example/demo.git"
 
 
 def _run(*args: str, cwd) -> None:
@@ -206,7 +206,7 @@ def test_a_repository_inside_a_registered_directory_resolves_as_itself(vault, tm
     nested.mkdir(parents=True)
     _run("init", "-q", ".", cwd=nested)
     _run("commit", "-q", "--allow-empty", "-m", "init", cwd=nested)
-    _run("remote", "add", "origin", "ssh://git@gitea.example.org/nate/nested.git", cwd=nested)
+    _run("remote", "add", "origin", "ssh://git@gitea.example.org/example/nested.git", cwd=nested)
 
     runner.invoke(app, ["project", "register", "--cwd", str(outer)])
     runner.invoke(app, ["project", "register", "--cwd", str(nested)])

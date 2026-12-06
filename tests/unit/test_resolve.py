@@ -16,11 +16,11 @@ def _run(*args: str, cwd) -> None:
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
-def _register(vault, root, remotes=("github.com/nate/gx",)) -> None:
+def _register(vault, root, remotes=("github.com/example/ledger-cli",)) -> None:
     """Write a one-project registry into the vault."""
     save(
         vault,
-        {"gx": Project(slug="gx", remotes=tuple(remotes), root=str(root))},
+        {"ledger-cli": Project(slug="ledger-cli", remotes=tuple(remotes), root=str(root))},
     )
 
 
@@ -42,10 +42,10 @@ def test_match_by_remote(tmp_path, monkeypatch):
 
     monkeypatch.setattr(
         "sessionmemory.lib.resolve.git_context",
-        lambda _cwd: _FakeContext(repo_root=tmp_path, remotes=("github.com/nate/gx",)),
+        lambda _cwd: _FakeContext(repo_root=tmp_path, remotes=("github.com/example/ledger-cli",)),
     )
     result = resolve(vault, tmp_path)
-    assert result.slug == "gx"
+    assert result.slug == "ledger-cli"
     assert result.registered
     assert result.matched_by == "remote"
 
@@ -61,7 +61,7 @@ def test_match_by_repository_root_when_no_remote(tmp_path, monkeypatch):
         lambda _cwd: _FakeContext(repo_root=tmp_path, remotes=()),
     )
     result = resolve(vault, tmp_path)
-    assert result.slug == "gx"
+    assert result.slug == "ledger-cli"
     assert result.matched_by == "root"
 
 
@@ -75,12 +75,12 @@ def test_worktree_resolves_to_the_parent_project(tmp_path, monkeypatch):
         "sessionmemory.lib.resolve.git_context",
         lambda _cwd: _FakeContext(
             repo_root=tmp_path,
-            remotes=("github.com/nate/gx",),
+            remotes=("github.com/example/ledger-cli",),
             worktree_root=tmp_path / "wt",
         ),
     )
     result = resolve(vault, tmp_path / "wt")
-    assert result.slug == "gx"
+    assert result.slug == "ledger-cli"
     assert result.is_worktree
 
 
@@ -93,7 +93,7 @@ def test_subdirectory_of_a_registered_root_resolves(tmp_path, monkeypatch):
 
     monkeypatch.setattr("sessionmemory.lib.resolve.git_context", lambda _cwd: _FakeContext())
     result = resolve(vault, root / "a" / "b" / "c")
-    assert result.slug == "gx"
+    assert result.slug == "ledger-cli"
     assert result.registered
     assert result.matched_by == "path"
 
@@ -186,13 +186,13 @@ def test_a_git_key_wins_over_a_containing_registered_root(tmp_path, monkeypatch)
         vault,
         {
             "outer": Project(slug="outer", remotes=(), root=str(outer)),
-            "repo": Project(slug="repo", remotes=("github.com/nate/repo",), root=""),
+            "repo": Project(slug="repo", remotes=("github.com/example/repo",), root=""),
         },
     )
 
     monkeypatch.setattr(
         "sessionmemory.lib.resolve.git_context",
-        lambda _cwd: _FakeContext(repo_root=repo, remotes=("github.com/nate/repo",)),
+        lambda _cwd: _FakeContext(repo_root=repo, remotes=("github.com/example/repo",)),
     )
     assert resolve(vault, repo).slug == "repo"
 
@@ -223,7 +223,7 @@ def test_end_to_end_with_a_real_repository_and_a_symlinked_registry_root(tmp_pat
     _register(vault, root=link, remotes=())
 
     result = resolve(vault, link)
-    assert result.slug == "gx"
+    assert result.slug == "ledger-cli"
     assert result.registered
 
 
@@ -231,19 +231,19 @@ def test_a_remote_match_records_a_missing_root(tmp_path, monkeypatch, switch_mac
     """Record this machine's checkout the first time a project registered elsewhere is used."""
     vault = tmp_path / "vault"
     vault.mkdir()
-    _register(vault, root="/other-machine/gx")
+    _register(vault, root="/other-machine/ledger-cli")
     switch_machine()
-    checkout = tmp_path / "gx"
+    checkout = tmp_path / "ledger-cli"
     checkout.mkdir()
     monkeypatch.setattr(
         "sessionmemory.lib.resolve.git_context",
-        lambda _cwd: _FakeContext(repo_root=checkout, remotes=("github.com/nate/gx",)),
+        lambda _cwd: _FakeContext(repo_root=checkout, remotes=("github.com/example/ledger-cli",)),
     )
 
     result = resolve(vault, checkout)
 
     assert result.project.root == str(checkout)
-    assert roots.load(vault) == {"gx": str(checkout)}
+    assert roots.load(vault) == {"ledger-cli": str(checkout)}
 
 
 @pytest.mark.parametrize(("stored_exists", "expected"), [(True, "stored"), (False, "checkout")])
@@ -259,34 +259,36 @@ def test_a_remote_match_replaces_only_a_dead_root(tmp_path, monkeypatch, stored_
     checkout.mkdir()
     monkeypatch.setattr(
         "sessionmemory.lib.resolve.git_context",
-        lambda _cwd: _FakeContext(repo_root=checkout, remotes=("github.com/nate/gx",)),
+        lambda _cwd: _FakeContext(repo_root=checkout, remotes=("github.com/example/ledger-cli",)),
     )
 
     result = resolve(vault, checkout)
 
     want = str(stored if expected == "stored" else checkout)
     assert result.project.root == want
-    assert roots.load(vault) == {"gx": want}
+    assert roots.load(vault) == {"ledger-cli": want}
 
 
 def test_a_worktree_records_its_main_checkout(tmp_path, monkeypatch, switch_machine):
     """Record the main checkout, never a linked worktree, as this machine's root."""
     vault = tmp_path / "vault"
     vault.mkdir()
-    _register(vault, root="/other-machine/gx")
+    _register(vault, root="/other-machine/ledger-cli")
     switch_machine()
-    main = tmp_path / "gx"
+    main = tmp_path / "ledger-cli"
     main.mkdir()
     monkeypatch.setattr(
         "sessionmemory.lib.resolve.git_context",
         lambda _cwd: _FakeContext(
-            repo_root=main, remotes=("github.com/nate/gx",), worktree_root=tmp_path / "wt"
+            repo_root=main,
+            remotes=("github.com/example/ledger-cli",),
+            worktree_root=tmp_path / "wt",
         ),
     )
 
     resolve(vault, tmp_path / "wt")
 
-    assert roots.load(vault) == {"gx": str(main)}
+    assert roots.load(vault) == {"ledger-cli": str(main)}
 
 
 def _fake_git(monkeypatch, repo_root, remotes) -> None:
@@ -302,14 +304,14 @@ def test_a_root_match_adds_the_checkout_remotes(tmp_path, monkeypatch):
     vault = tmp_path / "vault"
     vault.mkdir()
     _register(vault, root=tmp_path, remotes=())
-    _fake_git(monkeypatch, repo_root=tmp_path, remotes=("github.com/nate/gx",))
+    _fake_git(monkeypatch, repo_root=tmp_path, remotes=("github.com/example/ledger-cli",))
 
     result = resolve(vault, tmp_path)
 
-    assert result.slug == "gx"
+    assert result.slug == "ledger-cli"
     assert result.matched_by == "root"
-    assert result.project.remotes == ("github.com/nate/gx",)
-    assert load(vault)["gx"].remotes == ("github.com/nate/gx",)
+    assert result.project.remotes == ("github.com/example/ledger-cli",)
+    assert load(vault)["ledger-cli"].remotes == ("github.com/example/ledger-cli",)
 
 
 def test_a_remote_match_adds_a_new_remote(tmp_path, monkeypatch):
@@ -317,11 +319,18 @@ def test_a_remote_match_adds_a_new_remote(tmp_path, monkeypatch):
     vault = tmp_path / "vault"
     vault.mkdir()
     _register(vault, root=tmp_path)
-    _fake_git(monkeypatch, repo_root=tmp_path, remotes=("github.com/nate/gx", "gitlab.com/nate/gx"))
+    _fake_git(
+        monkeypatch,
+        repo_root=tmp_path,
+        remotes=("github.com/example/ledger-cli", "gitlab.com/example/ledger-cli"),
+    )
 
     resolve(vault, tmp_path)
 
-    assert load(vault)["gx"].remotes == ("github.com/nate/gx", "gitlab.com/nate/gx")
+    assert load(vault)["ledger-cli"].remotes == (
+        "github.com/example/ledger-cli",
+        "gitlab.com/example/ledger-cli",
+    )
 
 
 def test_a_remote_another_project_owns_is_not_added(tmp_path, monkeypatch):
@@ -331,17 +340,23 @@ def test_a_remote_another_project_owns_is_not_added(tmp_path, monkeypatch):
     save(
         vault,
         {
-            "gx": Project(slug="gx", remotes=("github.com/nate/gx",), root=str(tmp_path)),
+            "ledger-cli": Project(
+                slug="ledger-cli", remotes=("github.com/example/ledger-cli",), root=str(tmp_path)
+            ),
             "fork": Project(slug="fork", remotes=("github.com/up/fork",), root=""),
         },
     )
     # The checkout matches both projects by remote, so whichever one it resolves to, the
     # other remote belongs to the project it did not resolve to.
-    _fake_git(monkeypatch, repo_root=tmp_path, remotes=("github.com/nate/gx", "github.com/up/fork"))
+    _fake_git(
+        monkeypatch,
+        repo_root=tmp_path,
+        remotes=("github.com/example/ledger-cli", "github.com/up/fork"),
+    )
 
     resolve(vault, tmp_path)
 
-    assert load(vault)["gx"].remotes == ("github.com/nate/gx",)
+    assert load(vault)["ledger-cli"].remotes == ("github.com/example/ledger-cli",)
     assert load(vault)["fork"].remotes == ("github.com/up/fork",)
 
 
@@ -350,7 +365,7 @@ def test_a_registry_write_failure_does_not_fail_resolve(tmp_path, monkeypatch):
     vault = tmp_path / "vault"
     vault.mkdir()
     _register(vault, root=tmp_path, remotes=())
-    _fake_git(monkeypatch, repo_root=tmp_path, remotes=("github.com/nate/gx",))
+    _fake_git(monkeypatch, repo_root=tmp_path, remotes=("github.com/example/ledger-cli",))
 
     def read_only(**_kwargs: object) -> tuple[str, ...]:
         msg = "read-only file system"
@@ -360,7 +375,7 @@ def test_a_registry_write_failure_does_not_fail_resolve(tmp_path, monkeypatch):
 
     result = resolve(vault, tmp_path)
 
-    assert result.slug == "gx"
+    assert result.slug == "ledger-cli"
     assert "read-only file system" in result.remotes_not_saved
 
 

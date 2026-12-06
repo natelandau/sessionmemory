@@ -69,7 +69,7 @@ def test_add_refuses_when_manifest_has_problems(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("relpath", "expected"),
     [
-        (".claude/natelandau-toolkit.toml", "claude/natelandau-toolkit.toml"),
+        (".claude/example-toolkit.toml", "claude/example-toolkit.toml"),
         (".claude/agents", "claude/agents"),
         (".Claude/agents", "claude/agents"),
         ("notes/private.md", "notes/private.md"),
@@ -120,7 +120,7 @@ def test_name_problem_refuses(relpath: str) -> None:
 
 @pytest.mark.parametrize(
     "relpath",
-    [".claude/natelandau-toolkit.toml", ".claude/agents", "notes/private.md", "skills/a/b"],
+    [".claude/example-toolkit.toml", ".claude/agents", "notes/private.md", "skills/a/b"],
 )
 def test_name_problem_accepts(relpath: str) -> None:
     """Verify an ordinary path has no problem."""
