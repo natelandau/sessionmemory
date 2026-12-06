@@ -58,6 +58,7 @@ adds it to its `paths` in the same change.
 - `src/sessionmemory/lib/`: the logic, with no Typer imports.
 - `hooks/`: standalone `uv run --script` programs. They import nothing from `src/` and
   reach the CLI only by executing it.
+- `bench/`: the search benchmark corpus, run by `scripts/search_bench.py`.
 - `tests/unit/` (library), `tests/integration/` (CLI through `sessionmemory.cli.app`),
   `tests/plugin/` (hooks, run as subprocesses).
 
@@ -161,9 +162,15 @@ never let it write an index ours reads: its Ollama vectors need not match fastem
   specs index, and no field index. A specs index is stamped `specs.INDEX_VERSION`, which
   combines it with `field.CHUNK_RULE_VERSION`.
 - Search thresholds (`FIELD_CUTOFFS`, `SPECS_CUTOFFS`, `MIN_BACKGROUND_PAGES`,
-  `FALLBACK_BACKGROUND`) came from labeled queries against real vaults. Change them only
-  by re-measuring with `scripts/search_bench.py`, never by reasoning about one query. The
-  measurements and the labeled queries are kept outside this repository.
+  `FALLBACK_BACKGROUND`) are measured on labeled queries run against `bench/`. Change
+  them only by re-measuring with `scripts/search_bench.py`, never by reasoning about one
+  query, and record the new measurements in `bench/README.md`. A change must not lower the
+  precision in any row of that file's results table: a `--sweep` rule with fewer misses
+  and false hits can still show more wrong results beside a correct answer.
+- `bench/` is the benchmark corpus: an invented vault (`bench/vault`) labeled by
+  `bench/fixture.toml`. Nothing in it comes from a real vault, project, or person. A
+  corpus or fixture change keeps `test_bench_fixture_answers_exist_in_the_bench_vault`
+  passing.
 - `DOCUMENT_PREFIX` and `QUERY_PREFIX` stay together in `lib/embed.py` so pages and
   queries are never embedded under different conventions.
 

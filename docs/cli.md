@@ -1387,9 +1387,13 @@ The margin is relative because a fixed distance does not separate matches from
 non-matches. Phrasing a query as a question lowers every distance at once, and a session
 log, which covers a whole session, sits near every query about its project. The gap finds
 the answer in a small field of similar pages, such as the logs of a project with few
-sessions, where every page sits near the median. Measured on 120 labeled queries against
-the learnings and logs of six real projects, these numbers returned a hit for 1 of 42
-queries that had no answer and missed 19 of 78 answers.
+sessions, where every page sits near the median.
+
+These numbers come from 143 labeled queries against the learnings and logs of six invented
+projects. The queries and the projects are in the
+[search benchmark corpus](../bench/README.md) in this repository. The search returned a
+hit for 6 of the 47 queries with no answer, and missed 48 of the 96 queries with an
+answer.
 
 A learning or a log that is longer than 8192 bytes matches a query through any part of
 its text, not only through its first 8192 bytes.
@@ -1484,11 +1488,13 @@ With `--json`, a spec hit adds its `status`, which is `draft`, `shipped`, `super
 Specs have their own numbers: a distance of 0.42, a margin of 0.19, and a gap of 0.02
 among the 11 nearest specs. A spec has one page vector, which embeds its title, opening
 text, summary, purpose and decision sections, and headings. Its body is also cut into
-chunks, each with its own vector, so text outside those parts is searchable. Specs spread
-wider than learnings, so their numbers were measured apart. Measured on 62 labeled
-queries against one project's specs, 50 with an answer and 12 without, these numbers
-returned no spec for 13 of the 50 queries with an answer and returned a spec for 4 of the
-12 queries without one. Precision is 0.72 and recall is 0.74.
+chunks, each with its own vector, so text outside those parts is searchable.
+
+Specs spread wider than learnings, so their numbers come from a separate measurement: 77
+labeled queries against the specs of the same
+[search benchmark corpus](../bench/README.md). The search returned no spec for 9 of the
+48 queries with an answer, and returned a spec for 24 of the 29 queries without one.
+Precision is 0.28 and recall is 0.81.
 
 ## `sessionmemory inject`
 

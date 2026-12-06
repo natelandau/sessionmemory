@@ -41,7 +41,8 @@ if TYPE_CHECKING:
 DEFAULT_LIMIT = 10
 
 # A median over fewer pages than this is noise, so a small field measures against the
-# median background seen across the labeled queries instead.
+# median background seen across the labeled queries instead. Every bench/ field holds at
+# least this many pages, so bench/README.md measures the median rule, not this fallback.
 MIN_BACKGROUND_PAGES = 8
 FALLBACK_BACKGROUND = 0.49
 
@@ -103,10 +104,10 @@ class Cutoffs:
     drop_window: int
 
 
-# Measured with nomic-embed-text-v1.5 and `scripts/search_bench.py` on 220 labeled queries
-# across six projects; the measurements are kept outside this repository. A page is a hit
-# when it stands out from its field in either of two ways, since neither alone separates
-# answers from unrelated queries:
+# Measured with nomic-embed-text-v1.5 and `scripts/search_bench.py` on the labeled queries
+# in bench/fixture.toml, with the results in bench/README.md. A page is a hit when it stands
+# out from its field in either of two ways, since neither alone separates answers from
+# unrelated queries:
 #
 # - The margin: it sits at least `min_margin` nearer than the field's median page. Relative
 #   because phrasing a query as a question lowers every distance at once, and because a log,
