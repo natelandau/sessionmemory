@@ -1,10 +1,15 @@
 """Score search cutoffs against a fixture of labeled queries.
 
 The thresholds in `lib/fieldindex.py` may change only by re-measuring, and this is the
-measurement. The fixture names real vault pages, so it lives outside the repository and
-its path is the one argument:
+measurement. By default it reads the invented corpus in `bench/`: `bench/fixture.toml`
+labels pages in `bench/vault`. It never reads the configured vault:
 
-    uv run python scripts/search_bench.py FIXTURE [--sweep] [--json]
+    uv run python scripts/search_bench.py [--sweep] [--json]
+
+A private fixture names real vault pages, so it lives outside the repository. Run it by
+passing both paths:
+
+    uv run python scripts/search_bench.py FIXTURE --vault VAULT [--sweep] [--json]
 
 Each case is one query against one field of one project, with the filenames that answer
 it (an empty list when nothing does):
@@ -42,7 +47,9 @@ from nclutils import pp
 from rich.table import Table
 
 from sessionmemory.commands._common import emit_json
-from sessionmemory.lib import config, embed, fieldindex, paths
+from sessionmemory.lib import embed, fieldindex, paths
+
+BENCH_DIR = Path(__file__).resolve().parent.parent / "bench"
 
 FORMS = ("keywords", "question", "identifier")
 
@@ -69,8 +76,9 @@ class Score:
     """How one rule did on a group of cases, counted as the search specs count.
 
     A miss is an answered query that returned none of its answers, a false hit is an
-    unanswered query that returned anything, wrong is every returned non-answer, and
-    first is an answered query whose top hit is an answer.
+    unanswered query that returned anything, wrong is every returned non-answer,
+    correct is every returned answer, and first is an answered query whose top hit is an
+    answer.
     """
 
     answered: int
@@ -78,10 +86,27 @@ class Score:
     miss: int
     false_hit: int
     wrong: int
+    correct: int
     first: int
+
+    @property
+    def precision(self) -> float | None:
+        """The share of returned results that are answers, or None when nothing returned."""
+        returned = self.correct + self.wrong
+        return round(self.correct / returned, 2) if returned else None
+
+    @property
+    def recall(self) -> float | None:
+        """The share of answered cases that returned an answer, or None with none answered."""
+        return round((self.answered - self.miss) / self.answered, 2) if self.answered else None
 
 
 COUNTS = [count.name for count in fields(Score)]
+MEASURES = [*COUNTS, "precision", "recall"]
+
+
+def _measures(counts: Score) -> dict[str, object]:
+    return {**asdict(counts), "precision": counts.precision, "recall": counts.recall}
 
 
 @dataclass(frozen=True)
@@ -172,6 +197,7 @@ def score(results: list[tuple[Case, list[str]]]) -> Score:
         miss=sum(1 for case, hits in answered if not case.answers.intersection(hits)),
         false_hit=sum(1 for hits in unanswered if hits),
         wrong=sum(1 for case, hits in results for hit in hits if hit not in case.answers),
+        correct=sum(1 for case, hits in results for hit in hits if hit in case.answers),
         first=sum(1 for case, hits in answered if hits and hits[0] in case.answers),
     )
 
@@ -227,20 +253,36 @@ def _row(label: tuple[str, str, str], rankings: list[Ranking]) -> dict[str, obje
         "set": label[0],
         "field": label[1],
         "form": label[2],
-        **asdict(counts),
+        **_measures(counts),
         "median_ms": round(median_ms, 1),
     }
 
 
 def _default_rows(rankings: list[Ranking]) -> list[dict[str, object]]:
-    """Score the default cutoffs per set, field, and form, then over every case."""
-    groups: dict[tuple[str, str, str], list[Ranking]] = {}
+    """Score the default cutoffs per set, field, and form, then pooled as `bench/README.md` reports.
+
+    The pooled rows are each set and field over every form, each cutoff group (the fields
+    or specs), and every case.
+    """
+    by_form: dict[tuple[str, str, str], list[Ranking]] = {}
+    by_set: dict[tuple[str, str, str], list[Ranking]] = {}
     for ranking in rankings:
         case = ranking.case
-        groups.setdefault((case.set, case.field, case.form), []).append(ranking)
+        by_form.setdefault((case.set, case.field, case.form), []).append(ranking)
+        by_set.setdefault((case.set, case.field, "all"), []).append(ranking)
+    by_group = {
+        label: grouped
+        for label, for_specs in (
+            (("all", "learnings and logs", "all"), False),
+            (("all", paths.SPECS_DIR, "all"), True),
+        )
+        if (grouped := [r for r in rankings if (r.case.field == paths.SPECS_DIR) is for_specs])
+    }
     return [
-        *(_row(label, groups[label]) for label in sorted(groups)),
-        _row(("all", "", ""), rankings),
+        *(_row(label, by_form[label]) for label in sorted(by_form)),
+        *(_row(label, by_set[label]) for label in sorted(by_set)),
+        *(_row(label, grouped) for label, grouped in by_group.items()),
+        _row(("all", "all", "all"), rankings),
     ]
 
 
@@ -274,7 +316,7 @@ def _sweep(rankings: list[Ranking]) -> list[dict[str, object]]:
         if fewest_misses is not None and counts.miss >= fewest_misses:
             continue
         fewest_misses = counts.miss
-        rows.append({"rule": _label(rule), **asdict(counts)})
+        rows.append({"rule": _label(rule), **_measures(counts)})
     return rows
 
 
@@ -323,27 +365,48 @@ def _table(title: str, rows: list[dict[str, object]], columns: list[str]) -> Tab
             no_wrap=True,
         )
     for row in rows:
-        table.add_row(*(str(row[column]) for column in columns))
+        table.add_row(*("-" if row[column] is None else str(row[column]) for column in columns))
     return table
+
+
+def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
+    """Read the command line so a run defaults to the repository corpus.
+
+    Args:
+        argv: The arguments to parse. Defaults to `sys.argv[1:]`.
+
+    Returns:
+        argparse.Namespace: The fixture, vault, sweep, and json options.
+    """
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "fixture",
+        nargs="?",
+        type=Path,
+        default=BENCH_DIR / "fixture.toml",
+        help="The fixture TOML.",
+    )
+    parser.add_argument(
+        "--vault", type=Path, default=BENCH_DIR / "vault", help="The vault the fixture names."
+    )
+    parser.add_argument("--sweep", action="store_true", help="Also score the whole cutoff grid.")
+    parser.add_argument("--json", action="store_true", help="Emit JSON instead of tables.")
+    return parser.parse_args(argv)
 
 
 def main() -> None:
     """Rank every fixture query once, then report each rule's counts."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("fixture", type=Path, help="The fixture TOML.")
-    parser.add_argument("--sweep", action="store_true", help="Also score the whole cutoff grid.")
-    parser.add_argument("--json", action="store_true", help="Emit JSON instead of tables.")
-    arguments = parser.parse_args()
+    arguments = parse_arguments()
 
     cases = load_cases(arguments.fixture.read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="search-bench-") as scratch:
-        copies = _copy_fields(config.vault_root(), cases, Path(scratch))
+        copies = _copy_fields(arguments.vault, cases, Path(scratch))
         _check_answers(cases, copies)
         rankings = _rank_all(cases, copies)
 
         defaults = _default_rows(rankings)
         case_rows = _case_rows(rankings)
-        # Each group shares one pair of constants: `DEFAULT_*` for the fields, `SPECS_*` for specs.
+        # Each group shares one rule: `FIELD_CUTOFFS` for the fields, `SPECS_CUTOFFS` for specs.
         sweeps = (
             {
                 title: _sweep(
@@ -361,11 +424,13 @@ def main() -> None:
     if arguments.json:
         emit_json({"defaults": defaults, "sweeps": sweeps, "cases": case_rows})
         return
-    pp.console().print(_table("Defaults", defaults, ["set", "field", "form", *COUNTS, "median_ms"]))
+    pp.console().print(
+        _table("Defaults", defaults, ["set", "field", "form", *MEASURES, "median_ms"])
+    )
     for title, rows in sweeps.items():
         if rows:
             pp.console().print()
-            pp.console().print(_table(title, rows, ["rule", *COUNTS]))
+            pp.console().print(_table(title, rows, ["rule", *MEASURES]))
 
 
 if __name__ == "__main__":
