@@ -116,7 +116,9 @@ never let it write an index ours reads: its Ollama vectors need not match fastem
 - `write_page` is the single seam for page writes. It skips writes whose parsed content
   is unchanged so a markdown formatter's reshaping reads as no change. A second write path
   goes into `write_page`, not beside it.
-- An oversized page is embedded truncated, never chunked. One page, one embedding.
+- A page over 8KB is embedded as its first 8KB in `pages` plus one vector per
+  heading-aligned chunk in `chunks`. `field.chunk_inputs` owns the chunk rule; bump
+  `field.CHUNK_RULE_VERSION` when it changes.
 - `lib/backlog.py` owns the backlog item shape. `new backlog` is the CLI's only write to
   `backlog.md`, and it only appends.
 - `lib/localmd.py` owns local entries (`CLAUDE.local.md`, `skills/<n>`, `rules/<n>`, any
@@ -146,9 +148,9 @@ never let it write an index ours reads: its Ollama vectors need not match fastem
 
 ### The index
 
-- One SQLite file per field (and one in `specs/`), named for the embedder, holding only
-  the spec's `pages` table. Changing the model changes `embed.MODEL_CODE`, which renames
-  the file; that is the whole migration.
+- One SQLite file per field (and one in `specs/`), named for the embedder, holding the
+  spec's `pages` table and a `chunks` table for long pages. Changing the model changes
+  `embed.MODEL_CODE`, which renames the file; that is the whole migration.
 - The index is derived and disposable. Never treat a value read from it as
   authoritative. Freshness is the sha256 of raw bytes, and `search` refreshes before
   querying, so nothing depends on `reindex` having run.
