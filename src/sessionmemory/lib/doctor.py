@@ -99,15 +99,20 @@ def nonconformant_names(vault: Path, _embedder: Embedder) -> list[Finding]:
 
 
 def oversized_pages(vault: Path, _embedder: Embedder) -> list[Finding]:
-    """Report a page over the 8KB limit; only its first 8KB is embedded."""
+    """Report a learning over the 8KB limit, since a learning holds one fact.
+
+    A log has no limit: a long one is searched by its heading-aligned chunks.
+    """
     return [
         Finding(
             "size",
             str(path),
-            f"{path.stat().st_size} bytes; split it, the limit is {field.PAGE_LIMIT}",
+            f"{path.stat().st_size} bytes; a learning holds one fact, split it, "
+            f"the limit is {field.PAGE_LIMIT}",
             project=directory.parent.name,
         )
         for directory in paths.iter_field_dirs(vault)
+        if directory.name == paths.LEARNINGS_DIR
         for path in field.iter_pages(directory)
         if path.stat().st_size > field.PAGE_LIMIT
     ]
@@ -926,6 +931,9 @@ def orphaned_commits(vault: Path, _embedder: Embedder) -> list[Finding]:
     return findings
 
 
+STALE_INDEX_MESSAGE = "index is behind its pages; run: sessionmemory reindex"
+
+
 def _is_stale(directory: Path, embedder: Embedder) -> str | None:
     index = fieldindex.index_path(directory, embedder)
     if not index.is_file():
@@ -935,20 +943,19 @@ def _is_stale(directory: Path, embedder: Embedder) -> str | None:
     except sqlite3.DatabaseError:
         return "index is not a readable database; run: sessionmemory reindex"
     try:
+        if fieldindex.is_outdated(conn=conn, field_dir=directory):
+            return STALE_INDEX_MESSAGE
         stored = {
             row["filename"]: row["sha256_hash"]
             for row in conn.execute("SELECT filename, sha256_hash FROM pages")
         }
-        version = conn.execute("PRAGMA user_version").fetchone()[0]
     finally:
         conn.close()
-    if directory.name == paths.SPECS_DIR and version != specs.INPUT_VERSION:
-        return "index is behind its pages; run: sessionmemory reindex"
     current = {
         path.name: hashlib.sha256(path.read_bytes()).digest()
         for path in field.iter_pages(directory)
     }
-    return None if stored == current else "index is behind its pages; run: sessionmemory reindex"
+    return None if stored == current else STALE_INDEX_MESSAGE
 
 
 def stale_indexes(vault: Path, embedder: Embedder) -> list[Finding]:

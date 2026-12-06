@@ -27,7 +27,8 @@ transcript, read this conversation.
 - Create a learning with the CLI, never with the Write tool: the CLI owns the
   filename, the uuid, and the dates. Use Write and Edit on a page after the CLI
   has created it, and on any page that already exists.
-- Keep a page under 8KB. More detail is a second page, not a longer one.
+- Keep a learning under 8KB. More detail is a second learning, not a longer one.
+  A log has no size limit.
 - Never write outside this project's folder.
 - Never write, move, or delete anything under `local/`, or a `CLAUDE.local.md` at
   the top of this project's folder. Those are a person's private files, linked into

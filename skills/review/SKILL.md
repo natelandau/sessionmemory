@@ -38,14 +38,14 @@ If a command exits non-zero, no vault is reachable. Say so and stop.
 "$CLI" doctor
 ```
 
-It reports a page with a nonconformant filename, a page over 8KB, frontmatter that
+It reports a page with a nonconformant filename, a learning over 8KB, frontmatter that
 does not parse, a bare date in frontmatter, a project root that does not exist, a
 ticked backlog line (`- [x]`), a mention of a vault file that does not exist, a
 stale index, and a log that lists commits no branch contains. Four of those have a
 fixed remedy. Apply it before you dispatch a reviewer:
 
 - Rename a nonconformant filename with `mv`.
-- Split an oversized page into two.
+- Split an oversized learning into two.
 - If the index is stale, run `"$CLI" reindex --cwd .`.
 - If a log lists commits no branch contains (a `commits` finding), run
   `"$CLI" reconcile --cwd .`. Step 2a does this.

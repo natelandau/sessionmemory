@@ -39,15 +39,22 @@ def test_nonconformant_names_reports_a_bad_name_only(tmp_path):
     assert [f.path for f in findings] == [str(directory / "Good Name.md")]
 
 
-def test_oversized_pages_reports_over_the_limit_only(tmp_path):
-    """Verify a page over 8192 bytes is reported and one under is not."""
-    directory = _learnings(tmp_path)
-    field.new_page(directory, title="big", summary="s", body="x" * 9000, now=NOW)
-    field.new_page(directory, title="small", summary="s", body="x", now=NOW)
+@pytest.mark.parametrize(
+    ("make_directory", "body_size", "reported"),
+    [
+        pytest.param(_learnings, 9000, True, id="long-learning"),
+        pytest.param(_learnings, 100, False, id="short-learning"),
+        pytest.param(_logs, 9000, False, id="long-log"),
+    ],
+)
+def test_oversized_pages_reports_only_long_learnings(tmp_path, make_directory, body_size, reported):
+    """Verify only a learning over 8192 bytes is reported, since a long log is searched in chunks."""
+    directory = make_directory(tmp_path)
+    page = field.new_page(directory, title="page", summary="s", body="x" * body_size, now=NOW)
 
     findings = doctor.oversized_pages(tmp_path, StubEmbedder())
 
-    assert [f.path for f in findings] == [str(directory / "big.md")]
+    assert [f.path for f in findings] == ([str(page)] if reported else [])
 
 
 def test_malformed_frontmatter_reports_an_unclosed_block(tmp_path):
@@ -525,11 +532,20 @@ def test_nonconformant_names_reports_a_bad_spec_name(tmp_path):
     assert [f.path for f in findings] == [str(bad)]
 
 
-def test_stale_indexes_reports_a_specs_index_built_under_another_input_version(tmp_path):
-    """Verify a specs index stamped with an old input version reads as behind its specs."""
-    spec = _project_file(tmp_path, "demo", "specs", "2026-09-01-a.md", "# A\n")
-    fieldindex.refresh(spec.parent, StubEmbedder())
-    conn = sqlite3.connect(fieldindex.index_path(spec.parent, StubEmbedder()))
+@pytest.mark.parametrize(
+    ("directory", "name", "text"),
+    [
+        ("specs", "2026-09-01-a.md", "# A\n"),
+        ("learnings", "a.md", "---\ntitle: a\nsummary: s\n---\nbody\n"),
+    ],
+)
+def test_stale_indexes_reports_an_index_built_under_another_rule_version(
+    tmp_path, directory, name, text
+):
+    """Verify an index stamped with an old input or chunk rule version reads as behind its pages."""
+    page = _project_file(tmp_path, "demo", directory, name, text)
+    fieldindex.refresh(page.parent, StubEmbedder())
+    conn = sqlite3.connect(fieldindex.index_path(page.parent, StubEmbedder()))
     conn.execute("PRAGMA user_version = 0")
     conn.commit()
     conn.close()
@@ -537,7 +553,7 @@ def test_stale_indexes_reports_a_specs_index_built_under_another_input_version(t
     findings = doctor.stale_indexes(tmp_path, StubEmbedder())
 
     assert [(f.path, f.message) for f in findings] == [
-        (str(spec.parent), "index is behind its pages; run: sessionmemory reindex")
+        (str(page.parent), doctor.STALE_INDEX_MESSAGE)
     ]
 
 

@@ -266,7 +266,7 @@ all for a script.
     you to remember something about this project, or to keep a learning now, never
     use your own memory files: `sessionmemory new learning --title "..." --summary "..." --cwd .`
     creates the page and prints the path to write prose into. Title and summary state
-    the fact, not the topic. Keep a page under 8KB; more detail is another page.
+    the fact, not the topic. Keep a learning under 8KB; more detail is another learning.
 
 ## What this project knows
 

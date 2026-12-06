@@ -14,7 +14,7 @@ invoice-api
   filename   learnings/Bad Name.md
              not lowercase ascii letters, digits, and hyphens
   size       learnings/an-oversized-page.md
-             10044 bytes; split it, the limit is 8192
+             10044 bytes; a learning holds one fact, split it, the limit is 8192
   datetime   learnings/an-undated-page.md
              created, updated: unquoted; quote the value
   backlog    backlog.md
@@ -79,11 +79,12 @@ never listed at session start. A spec with such a name is never searched by
 
 ### `size`
 
-A page is larger than 8192 bytes. One page is one embedding, and only the first 8192
-bytes reach the model, so the tail of the page is invisible to search.
+A learning is larger than 8192 bytes. A learning holds one fact, so a learning this
+long probably holds more than one. Logs have no size limit, and `doctor` never reports a
+log.
 
-Split it into two pages. Each one gets its own title and summary, which is what search
-and injection show.
+Split the learning into two learnings. Each one gets its own title and summary, which is
+what search and injection show.
 
 ### `frontmatter`
 
@@ -333,14 +334,14 @@ cases `reconcile` leaves such commits unchecked.
 
 ### `index`
 
-A field's index file, or the one in `specs/`, cannot be opened as a database, or it
-disagrees with the files beside it.
+A field's index file, or the one in `specs/`, cannot be opened as a database, it
+disagrees with the files beside it, or an earlier version of sessionmemory built it.
 
 Run `sessionmemory reindex --cwd <your repo>`, or `sessionmemory reindex --all` when more
 than one index is reported. The index is derived and disposable, so deleting the
 `*.sqlite3` file in the folder and reindexing has the same effect.
 `sessionmemory search` refreshes the index it queries, so this finding usually means a
-field nobody has searched since its pages changed.
+field nobody has searched since its pages changed or since sessionmemory was upgraded.
 
 ### `local`
 
