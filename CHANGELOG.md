@@ -1,3 +1,11 @@
+## v0.23.0 (2026-12-06)
+
+### Feat
+
+- **bench**: benchmark search on an invented corpus (#40)
+- **search**: search the full text of every spec (#39)
+- **search**: index long pages in heading-aligned chunks (#37)
+
 ## v0.22.0 (2026-12-04)
 
 ### Feat
