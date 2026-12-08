@@ -25,11 +25,12 @@ import itertools
 import json
 import math
 import sqlite3
+import statistics
 import struct
 from functools import cached_property
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
-from sessionmemory.lib import field, paths, specs
+from sessionmemory.lib import field, keywords, paths, specs
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -64,6 +65,14 @@ CREATE TABLE IF NOT EXISTS chunks (
 """
 
 
+# Which rule admitted a page: its meaning (vector distance) or its exact words.
+MatchedBy = Literal["meaning", "words"]
+
+# Reciprocal rank fusion constant, and the bonus a page ranked first in either list receives.
+_FUSION_CONSTANT = 60
+_FIRST_RANK_BONUS = 0.05
+
+
 @dataclasses.dataclass(frozen=True)
 class Hit:
     """One search result, nearest first when ordered by `distance`."""
@@ -73,6 +82,7 @@ class Hit:
     summary: str
     distance: float
     status: str = ""
+    matched_by: tuple[MatchedBy, ...] = ("meaning",)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -82,6 +92,7 @@ class Ranked:
     filename: str
     frontmatter: str
     distance: float
+    words: keywords.WordMatch | None = None
 
     # Parsed on first use, since a search reads the frontmatter of only the pages it admits.
     @cached_property
@@ -102,6 +113,15 @@ class Cutoffs:
     min_margin: float
     min_drop: float
     drop_window: int
+    words: keywords.WordCutoffs = keywords.WORDS_OFF
+
+
+@dataclasses.dataclass(frozen=True)
+class Admitted:
+    """A page that counts as a hit, with the rules that admitted it."""
+
+    page: Ranked
+    matched_by: tuple[MatchedBy, ...]
 
 
 # Measured with nomic-embed-text-v1.5 and `scripts/search_bench.py` on the labeled queries
@@ -119,8 +139,41 @@ class Cutoffs:
 #
 # `max_distance` caps both. Spec hits are scored against a summary vector and body chunks, and
 # spread wider, so they were measured apart from the fields.
-FIELD_CUTOFFS = Cutoffs(max_distance=0.45, min_margin=0.17, min_drop=0.05, drop_window=5)
-SPECS_CUTOFFS = Cutoffs(max_distance=0.42, min_margin=0.19, min_drop=0.02, drop_window=11)
+#
+# A page is also a hit when it holds the query's exact words, since an identifier, flag, or
+# error string has no useful position in meaning space. Learnings and logs admit a page when
+# its rarest query term appears in at most two pages; specs admit a page holding every query
+# term. Both join the meaning hits as a union and require the page to hold an identifier-shaped
+# query term. Without that requirement a plain English query admits an unrelated long log that
+# happens to contain all of its common words. Against the meaning rule alone on 272 labeled
+# queries, the word rule leaves 41 misses in learnings and logs where the meaning rule alone
+# leaves 83, and 5 in specs where it leaves 9, with no false hit or precision lost in any row,
+# at about 4 to 5 ms more per search.
+FIELD_CUTOFFS = Cutoffs(
+    max_distance=0.45,
+    min_margin=0.17,
+    min_drop=0.05,
+    drop_window=5,
+    words=keywords.WordCutoffs(
+        rule=keywords.WordRule.RARE_TERM,
+        max_pages=2,
+        tokenizer=keywords.TOKENIZERS[0],
+        combination=keywords.Combination.UNION,
+        requires_identifier_term=True,
+    ),
+)
+SPECS_CUTOFFS = Cutoffs(
+    max_distance=0.42,
+    min_margin=0.19,
+    min_drop=0.02,
+    drop_window=11,
+    words=keywords.WordCutoffs(
+        rule=keywords.WordRule.ALL_TERMS,
+        tokenizer=keywords.TOKENIZERS[0],
+        combination=keywords.Combination.UNION,
+        requires_identifier_term=True,
+    ),
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -288,6 +341,8 @@ class _RefreshPlan:
     stale: list[_StalePage]
     unchanged: int
     gone: list[str]
+    # Every page's bytes, so a search that also matches words reads each page once.
+    raw: dict[str, bytes]
 
 
 def _plan_refresh(conn: sqlite3.Connection, field_dir: Path) -> _RefreshPlan:
@@ -298,9 +353,11 @@ def _plan_refresh(conn: sqlite3.Connection, field_dir: Path) -> _RefreshPlan:
     stale: list[_StalePage] = []
     unchanged = 0
     seen: set[str] = set()
+    pages_raw: dict[str, bytes] = {}
     for path in field.iter_pages(field_dir):
         seen.add(path.name)
         raw = path.read_bytes()
+        pages_raw[path.name] = raw
         digest = hashlib.sha256(raw).digest()
         if _is_fresh(path=path, raw=raw, digest=digest, indexed=indexed, is_specs=is_specs):
             unchanged += 1
@@ -314,6 +371,7 @@ def _plan_refresh(conn: sqlite3.Connection, field_dir: Path) -> _RefreshPlan:
         stale=stale,
         unchanged=unchanged,
         gone=sorted(set(indexed.pages) - seen),
+        raw=pages_raw,
     )
 
 
@@ -361,7 +419,15 @@ def _delete_rows(conn: sqlite3.Connection, filenames: list[str]) -> None:
     conn.executemany("DELETE FROM chunks WHERE filename = ?", [(name,) for name in filenames])
 
 
-def _refresh(conn: sqlite3.Connection, field_dir: Path, embedder: Embedder) -> Refresh:
+@dataclasses.dataclass(frozen=True)
+class _Refreshed:
+    """What a refresh changed, and the bytes of every page it read."""
+
+    counts: Refresh
+    raw: dict[str, bytes]
+
+
+def _refresh(conn: sqlite3.Connection, field_dir: Path, embedder: Embedder) -> _Refreshed:
     is_specs = _is_specs(field_dir)
     # An outdated index is wiped only after embedding.
     plan = _plan_refresh(conn=conn, field_dir=field_dir)
@@ -413,12 +479,13 @@ def _refresh(conn: sqlite3.Connection, field_dir: Path, embedder: Embedder) -> R
     )
     conn.commit()
     added = sum(1 for page in pending if page.filename not in plan.indexed.pages)
-    return Refresh(
+    counts = Refresh(
         added=added,
         updated=len(pending) - added,
         removed=len(plan.gone),
         unchanged=plan.unchanged,
     )
+    return _Refreshed(counts=counts, raw=plan.raw)
 
 
 def refresh(field_dir: Path, embedder: Embedder) -> Refresh:
@@ -427,7 +494,7 @@ def refresh(field_dir: Path, embedder: Embedder) -> Refresh:
         return Refresh(added=0, updated=0, removed=0, unchanged=0)
     conn = _open(index_path(field_dir, embedder))
     try:
-        return _refresh(conn, field_dir, embedder)
+        return _refresh(conn, field_dir, embedder).counts
     finally:
         conn.close()
 
@@ -466,18 +533,21 @@ def search(
     cutoffs: Cutoffs | None = None,
     exclude: Callable[[dict[str, Any]], bool] | None = None,
 ) -> list[Hit]:
-    """Return the pages that stand out as nearest to `query`, nearest first, refreshing the index first.
+    """Return the pages that stand out as nearest to `query`, best first, refreshing the index first.
 
-    See `apply_cutoffs` for which pages count as hits. `cutoffs` defaults to the measured
-    ones for `field_dir`.
+    See `apply_cutoffs` for which pages count as hits and how they are ordered. `cutoffs`
+    defaults to the measured ones for `field_dir`.
     """
+    cutoffs = cutoffs or default_cutoffs(field_dir)
+    ranking = rank_pages(
+        field_dir,
+        embedder,
+        query,
+        tokenizer=cutoffs.words.tokenizer if cutoffs.words.enabled else None,
+    )
     hits = []
-    for page in apply_cutoffs(
-        rank_pages(field_dir, embedder, query),
-        cutoffs or default_cutoffs(field_dir),
-        limit=limit,
-        exclude=exclude,
-    ):
+    for admitted in apply_cutoffs(ranking, cutoffs, limit=limit, exclude=exclude):
+        page = admitted.page
         status = page.meta.get("status")
         path = field_dir / page.filename
         if _is_specs(field_dir):
@@ -498,12 +568,31 @@ def search(
                 summary=summary if isinstance(summary, str) else "",
                 distance=page.distance,
                 status=status if isinstance(status, str) else "",
+                matched_by=admitted.matched_by,
             )
         )
     return hits
 
 
-def rank_pages(field_dir: Path, embedder: Embedder, query: str) -> list[Ranked]:
+def _sources(field_dir: Path, raw: dict[str, bytes]) -> list[keywords.Source]:
+    """Build the text the exact-word match searches: each page's title and body, never its frontmatter."""
+    is_specs = _is_specs(field_dir)
+    sources: list[keywords.Source] = []
+    for filename, content in raw.items():
+        text = content.decode("utf-8", errors="replace")
+        path = field_dir / filename
+        if is_specs:
+            title, body = specs.searchable_text(text, stem=path.stem)
+        else:
+            page = field.parse_text(path=path, text=text)
+            title, body = page.title, page.body
+        sources.append(keywords.Source(filename=filename, title=title, body=body))
+    return sources
+
+
+def rank_pages(
+    field_dir: Path, embedder: Embedder, query: str, *, tokenizer: str | None = None
+) -> list[Ranked]:
     """Return every page of a field with its distance to `query`, nearest first, refreshing the index first.
 
     A page's distance is the nearest of its page vector and its chunk vectors, so a long
@@ -511,12 +600,14 @@ def rank_pages(field_dir: Path, embedder: Embedder, query: str) -> list[Ranked]:
     hash, so chunks outlived by a `pages` row another tool rewrote never rank a page.
 
     No cutoff applies, so `apply_cutoffs` can measure the field's median against every page.
+    With a `tokenizer`, each page that holds a word of the query also carries its word match.
+    Without one, no keyword table is built and every page's `words` is None.
     """
     if not field_dir.is_dir():
         return []
     conn = _open(index_path(field_dir, embedder))
     try:
-        _refresh(conn, field_dir, embedder)
+        refreshed = _refresh(conn, field_dir, embedder)
         rows = conn.execute(
             """
             SELECT filename, frontmatter, MIN(distance) AS distance
@@ -535,11 +626,17 @@ def rank_pages(field_dir: Path, embedder: Embedder, query: str) -> list[Ranked]:
         ).fetchall()
     finally:
         conn.close()
+    matches = (
+        keywords.match_words(_sources(field_dir, refreshed.raw), query, tokenizer=tokenizer)
+        if tokenizer is not None
+        else {}
+    )
     return [
         Ranked(
             filename=row["filename"],
             frontmatter=row["frontmatter"],
             distance=float(row["distance"]),
+            words=matches.get(row["filename"]),
         )
         for row in rows
     ]
@@ -551,25 +648,67 @@ def apply_cutoffs(
     *,
     limit: int,
     exclude: Callable[[dict[str, Any]], bool] | None = None,
-) -> list[Ranked]:
-    """Return the pages of a full ranking that count as hits, nearest first.
+) -> list[Admitted]:
+    """Return the pages of a full ranking that count as hits, best first.
 
-    A hit stands out by the margin or by the drop (see the module constants), within
-    `max_distance`. A cutoff rather than a bare top-k, so a query nothing answers returns
-    nothing instead of the nearest pages dressed up as hits. A `min_margin` of 0 admits
-    every page within `max_distance`. `exclude` drops a page by its frontmatter after the
-    median is measured and before the drop is, so a dropped page never uses up `limit` and
-    never decides where the break falls.
+    A page is admitted by meaning when it stands out by the margin or by the drop (see the
+    module constants), within `max_distance`. A cutoff rather than a bare top-k, so a query
+    nothing answers returns nothing instead of the nearest pages dressed up as hits. A
+    `min_margin` of 0 admits every page within `max_distance`. `exclude` drops a page by its
+    frontmatter after the median is measured and before the drop is, so a dropped page never
+    uses up `limit` and never decides where the break falls.
+
+    A page is admitted by words when `cutoffs.words` has a rule and the page's word match
+    passes it. With the rule off, the result is the meaning hits in distance order. Under
+    `Combination.UNION` both sets are returned, ordered by reciprocal rank fusion of the
+    vector rank and the word rank. Under `Combination.FALLBACK`, the meaning hits keep
+    distance order, and the word hits are returned only when no page is admitted by meaning.
 
     Args:
         ranking (list[Ranked]): Every page of the field, as `rank_pages` returns it.
         cutoffs (Cutoffs): The rule, usually `default_cutoffs` for the directory ranked.
         limit (int): The most hits to return.
-        exclude (Callable[[dict[str, Any]], bool] | None): Drops a page by its frontmatter.
+        exclude (Callable[[dict[str, Any]], bool] | None): Drops a page by its frontmatter,
+            whichever rule admitted it.
 
     Returns:
-        list[Ranked]: At most `limit` hits.
+        list[Admitted]: At most `limit` hits, each with the rules that admitted it.
     """
+    by_meaning = _admitted_by_meaning(ranking, cutoffs, exclude)
+    by_words = _admitted_by_words(ranking, cutoffs.words, exclude) if cutoffs.words.enabled else []
+    meaning_names = {page.filename for page in by_meaning}
+    word_names = {page.filename for page in by_words}
+
+    def tagged(page: Ranked) -> Admitted:
+        matched_by: tuple[MatchedBy, ...] = tuple(
+            rule
+            for rule, names in (("meaning", meaning_names), ("words", word_names))
+            if page.filename in names
+        )
+        return Admitted(page=page, matched_by=matched_by)
+
+    # Fusion would reorder meaning hits by any word ranks the ranking carries, so it runs
+    # only when words are on.
+    if not cutoffs.words.enabled or (
+        cutoffs.words.combination is keywords.Combination.FALLBACK and by_meaning
+    ):
+        return [tagged(page) for page in by_meaning[:limit]]
+
+    vector_ranks = {page.filename: rank for rank, page in enumerate(ranking, start=1)}
+    candidates = {page.filename: page for page in (*by_meaning, *by_words)}.values()
+    ordered = sorted(
+        candidates,
+        key=lambda page: (-_fused_score(vector_ranks[page.filename], page.words), page.filename),
+    )
+    return [tagged(page) for page in ordered[:limit]]
+
+
+def _admitted_by_meaning(
+    ranking: list[Ranked],
+    cutoffs: Cutoffs,
+    exclude: Callable[[dict[str, Any]], bool] | None,
+) -> list[Ranked]:
+    """Return every page the vector rule admits, nearest first, with no limit."""
     background = (
         _median_distance(ranking) if len(ranking) >= MIN_BACKGROUND_PAGES else FALLBACK_BACKGROUND
     )
@@ -588,7 +727,43 @@ def apply_cutoffs(
         ),
         enumerate(itertools.chain(nearest, visible)),
     )
-    return [page for _index, page in itertools.islice(admitted, limit)]
+    return [page for _index, page in admitted]
+
+
+def _admitted_by_words(
+    ranking: list[Ranked],
+    word_cutoffs: keywords.WordCutoffs,
+    exclude: Callable[[dict[str, Any]], bool] | None,
+) -> list[Ranked]:
+    """Return the visible pages whose word match passes the rule, in ranking order."""
+    # The median is measured over every matching page, before `exclude` drops any.
+    matched = [(page, page.words) for page in ranking if page.words is not None]
+    if not matched:
+        return []
+    median_score = statistics.median(words.bm25_score for _page, words in matched)
+    return [
+        page
+        for page, words in matched
+        if (exclude is None or not exclude(page.meta))
+        and keywords.admits(words, word_cutoffs, median_score=median_score)
+    ]
+
+
+def _fused_score(vector_rank: int, words: keywords.WordMatch | None) -> float:
+    """Combine a page's vector rank and word rank into one score, higher being better.
+
+    Reciprocal rank fusion needs no common scale for distances and BM25 scores. A page
+    ranked first in either list receives a bonus, so a clear winner of one signal is not
+    outvoted by a page that is merely middling in both.
+    """
+    score = 1 / (_FUSION_CONSTANT + vector_rank)
+    # Any word match adds to the score, admitted by the word rule or not, so a meaning hit
+    # that also matches words is ordered by both.
+    first = vector_rank == 1
+    if words is not None:
+        score += 1 / (_FUSION_CONSTANT + words.bm25_rank)
+        first = first or words.bm25_rank == 1
+    return score + _FIRST_RANK_BONUS if first else score
 
 
 def _median_distance(ranking: list[Ranked]) -> float:

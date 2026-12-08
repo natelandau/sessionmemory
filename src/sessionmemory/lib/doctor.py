@@ -1,7 +1,7 @@
 """The things that can be wrong with a vault, stated without severity.
 
 Every check is a suggestion. The article's argument holds: an irrelevant or imperfect
-page is never surfaced by semantic search, so nothing here fails a build. There is no
+page is never surfaced by search, so nothing here fails a build. There is no
 repair, because repair is what grew to three hundred lines last time.
 """
 

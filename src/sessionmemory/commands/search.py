@@ -53,7 +53,7 @@ def search_command(  # noqa: PLR0913
     cwd: Path | None = CWD_OPTION,
     as_json: bool = JSON_OPTION,
 ) -> None:
-    """Find the pages nearest in meaning to the query, nearest first."""
+    """Find the pages nearest in meaning to the query, or holding its exact words, best first."""
     text = " ".join(query)
     if limit < 1:
         fail("--limit must be at least 1")
@@ -99,6 +99,7 @@ def _entry(hit: fieldindex.Hit, *, specs_flag: bool, read: bool) -> dict[str, ob
         "title": hit.title,
         "summary": hit.summary,
         "distance": hit.distance,
+        "matched_by": list(hit.matched_by),
     }
     if specs_flag:
         entry["status"] = hit.status

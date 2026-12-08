@@ -45,7 +45,7 @@ vault reports no findings, and so no paths.
   _system/vault.toml                 marks the directory as a vault
   _system/registry.toml              registered projects: slug, git remotes, review date
   projects/<slug>/
-    learnings/<name>.md              a field: one fact per page, searched by meaning
+    learnings/<name>.md              a field: one fact per page, searched by meaning and exact words
     logs/<date>-<time>.md            a field: past sessions git does not record
     specs/<date>-<name>.md           one design record per feature, indexed for search
     plans/<date>-<name>.md           scratch, never committed
@@ -139,17 +139,17 @@ bullets under it are its detail. Finished work is deleted with its detail, never
 
 ## Commands for managing the vault
 
-| Command                                            | Use it to                                             |
-| -------------------------------------------------- | ----------------------------------------------------- |
-| `sessionmemory doctor --json`                      | Report everything off in the vault. Never edits.      |
-| `sessionmemory reindex --all --json`               | Bring every project's indexes up to date.             |
-| `sessionmemory reindex --cwd <dir> --json`         | Bring one project's indexes up to date.               |
-| `sessionmemory delete <file>...`                   | Delete vault files and their index rows. Ask first.   |
-| `sessionmemory project remove <slug> --yes --json` | Remove a retired project and its folder. Ask first.   |
-| `sessionmemory search "<words>" --cwd <dir>`       | Find learnings by meaning. Add `--logs` or `--specs`. |
-| `sessionmemory path --json --cwd <dir>`            | Print every vault path for one project.               |
-| `sessionmemory export --cwd <dir>`                 | Write a project's learnings as a `.memoryfield.zip`.  |
-| `sessionmemory local status --json --cwd <dir>`    | Compare a checkout's private files with the vault.    |
+| Command                                            | Use it to                                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------------ |
+| `sessionmemory doctor --json`                      | Report everything off in the vault. Never edits.                         |
+| `sessionmemory reindex --all --json`               | Bring every project's indexes up to date.                                |
+| `sessionmemory reindex --cwd <dir> --json`         | Bring one project's indexes up to date.                                  |
+| `sessionmemory delete <file>...`                   | Delete vault files and their index rows. Ask first.                      |
+| `sessionmemory project remove <slug> --yes --json` | Remove a retired project and its folder. Ask first.                      |
+| `sessionmemory search "<words>" --cwd <dir>`       | Find learnings by meaning and by exact words. Add `--logs` or `--specs`. |
+| `sessionmemory path --json --cwd <dir>`            | Print every vault path for one project.                                  |
+| `sessionmemory export --cwd <dir>`                 | Write a project's learnings as a `.memoryfield.zip`.                     |
+| `sessionmemory local status --json --cwd <dir>`    | Compare a checkout's private files with the vault.                       |
 
 Commands other than `doctor`, `delete`, `project remove`, and `reindex --all` act on one
 project, chosen by `--cwd`, a directory inside that project's checkout. Run
@@ -220,9 +220,14 @@ that names another machine's home folder is fixed by editing that path.
 
 Each field, and `specs/`, has one SQLite index file named for the embedding model. It is
 derived from the markdown and safe to delete. `sessionmemory search` refreshes the index
-it reads, so a stale index is never wrong for long. A spec search matches the spec's
-whole text, and each hit shows the spec's summary. After cloning a vault, or when
-`doctor` reports an index problem, run `sessionmemory reindex --all`.
+it reads, so a stale index is never wrong for long. A search matches pages by meaning
+and by exact words, so a query naming an identifier, flag, file name, or error text also
+finds a page holding it when few pages do. A spec search matches the spec's whole text,
+and each hit shows the spec's summary. Each `search --json` hit has `path`, `title`,
+`summary`, `distance`, and `matched_by`: a list holding `meaning`, `words`, or both. With
+`--specs` a hit also has `status`, and with `--read` it also has `content`. After
+cloning a vault, or when `doctor` reports an index problem, run
+`sessionmemory reindex --all`.
 
 ## Settings
 

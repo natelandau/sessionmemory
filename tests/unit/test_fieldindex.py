@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from sessionmemory.lib import field, fieldindex, specs
+from sessionmemory.lib import field, fieldindex, keywords, specs
 from sessionmemory.lib.embed import StubEmbedder
 
 if TYPE_CHECKING:
@@ -725,7 +725,8 @@ _DENSE = (0.30, 0.37, 0.375, 0.38, 0.385, 0.39, 0.395, 0.40)
 def test_apply_cutoffs_admits_pages_that_stand_out_by_margin_or_drop(distances, cutoffs, expected):
     """Verify which ranked pages count as hits under each part of the rule."""
     hits = fieldindex.apply_cutoffs(_ranking(*distances), cutoffs, limit=10)
-    assert [page.filename for page in hits] == expected
+    assert [admitted.page.filename for admitted in hits] == expected
+    assert all(admitted.matched_by == ("meaning",) for admitted in hits)
 
 
 def test_apply_cutoffs_measures_the_drop_over_pages_the_caller_can_see():
@@ -740,4 +741,223 @@ def test_apply_cutoffs_measures_the_drop_over_pages_the_caller_can_see():
     hits = fieldindex.apply_cutoffs(ranking, _RULE, limit=10, exclude=specs.is_retired)
 
     # Then the current leader comes back on its own gap
-    assert [page.filename for page in hits] == ["p0.md"]
+    assert [admitted.page.filename for admitted in hits] == ["p0.md"]
+
+
+_NO_VECTOR_HITS = fieldindex.Cutoffs(max_distance=-1.0, min_margin=1.0, min_drop=1.0, drop_window=5)
+_WORDS_UNION = keywords.WordCutoffs(rule=keywords.WordRule.ALL_TERMS)
+_WORDS_FALLBACK = dataclasses.replace(_WORDS_UNION, combination=keywords.Combination.FALLBACK)
+_FAR_FIELD = (0.20, 0.60, 0.61, 0.62, 0.63, 0.64, 0.65, 0.66, 0.67)
+
+
+def _match(*, rank: int = 1, all_terms: bool = True) -> keywords.WordMatch:
+    return keywords.WordMatch(
+        bm25_rank=rank,
+        bm25_score=10.0 - rank,
+        holds_all_terms=all_terms,
+        rarest_term_pages=1,
+        holds_identifier_term=True,
+    )
+
+
+def _with_words(
+    ranking: list[fieldindex.Ranked], matches: dict[int, keywords.WordMatch]
+) -> list[fieldindex.Ranked]:
+    return [
+        dataclasses.replace(page, words=matches.get(index)) for index, page in enumerate(ranking)
+    ]
+
+
+def _matched_by(hits: list[fieldindex.Admitted]) -> dict[str, tuple[str, ...]]:
+    return {admitted.page.filename: admitted.matched_by for admitted in hits}
+
+
+def test_apply_cutoffs_union_admits_both_rules():
+    """Verify a page admitted by either rule is returned, tagged with each rule that admitted it."""
+    # Given p0 admitted by meaning only, p5 by words only, and p1 failing both
+    ranking = _with_words(_ranking(*_FAR_FIELD), {5: _match(rank=1)})
+    cutoffs = dataclasses.replace(_MARGIN_ONLY, words=_WORDS_UNION)
+
+    hits = fieldindex.apply_cutoffs(ranking, cutoffs, limit=10)
+
+    assert _matched_by(hits) == {"p0.md": ("meaning",), "p5.md": ("words",)}
+
+
+def test_apply_cutoffs_tags_a_page_admitted_by_both_rules():
+    """Verify a page that passes the vector rule and the keyword rule carries both tags."""
+    ranking = _with_words(_ranking(*_FAR_FIELD), {0: _match(rank=1)})
+    cutoffs = dataclasses.replace(_MARGIN_ONLY, words=_WORDS_UNION)
+
+    hits = fieldindex.apply_cutoffs(ranking, cutoffs, limit=10)
+
+    assert _matched_by(hits) == {"p0.md": ("meaning", "words")}
+
+
+def test_apply_cutoffs_fallback_uses_words_only_when_meaning_admits_nothing():
+    """Verify the fallback combination returns word hits only when no page is admitted by meaning."""
+    ranking = _with_words(_ranking(*_FAR_FIELD), {5: _match(rank=1)})
+
+    with_meaning = fieldindex.apply_cutoffs(
+        ranking, dataclasses.replace(_MARGIN_ONLY, words=_WORDS_FALLBACK), limit=10
+    )
+    without_meaning = fieldindex.apply_cutoffs(
+        ranking, dataclasses.replace(_NO_VECTOR_HITS, words=_WORDS_FALLBACK), limit=10
+    )
+
+    assert _matched_by(with_meaning) == {"p0.md": ("meaning",)}
+    assert _matched_by(without_meaning) == {"p5.md": ("words",)}
+
+
+# Two pages within `max_distance` of the query, then eight far ones.
+_TWO_NEAR = (0.10, 0.11, 0.50, 0.51, 0.52, 0.53, 0.54, 0.55, 0.56, 0.57)
+_ADMIT_TWO_NEAR = fieldindex.Cutoffs(
+    max_distance=0.2, min_margin=0.0, min_drop=1.0, drop_window=5, words=_WORDS_UNION
+)
+
+
+@pytest.mark.parametrize(
+    ("matches", "expected"),
+    [
+        pytest.param(
+            {8: _match(rank=1)},
+            ["p8.md", "p0.md", "p1.md"],
+            id="first-word-rank-outranks-the-nearest-vector-pages",
+        ),
+        pytest.param({}, ["p0.md", "p1.md"], id="pages-with-no-word-match-keep-vector-order"),
+    ],
+)
+def test_apply_cutoffs_orders_union_hits_by_rank_fusion(matches, expected):
+    """Verify the fused score decides the order of a union, and a missing word match leaves vector order."""
+    ranking = _with_words(_ranking(*_TWO_NEAR), matches)
+
+    hits = fieldindex.apply_cutoffs(ranking, _ADMIT_TWO_NEAR, limit=10)
+
+    assert [admitted.page.filename for admitted in hits] == expected
+
+
+def test_apply_cutoffs_limit_applies_after_ordering():
+    """Verify the limit keeps the best fused scores of a union, not the first admitted."""
+    ranking = _with_words(_ranking(*_TWO_NEAR), {8: _match(rank=1), 9: _match(rank=2)})
+
+    hits = fieldindex.apply_cutoffs(ranking, _ADMIT_TWO_NEAR, limit=2)
+
+    assert [admitted.page.filename for admitted in hits] == ["p8.md", "p0.md"]
+
+
+def test_apply_cutoffs_hides_a_retired_spec_admitted_by_words():
+    """Verify `exclude` hides a page the keyword rule admits, as it does for the vector rule."""
+    retired = fieldindex.Ranked(
+        filename="old.md",
+        frontmatter=json.dumps({"status": "superseded"}),
+        distance=0.9,
+        words=_match(rank=1),
+    )
+    cutoffs = dataclasses.replace(_NO_VECTOR_HITS, words=_WORDS_UNION)
+
+    hidden = fieldindex.apply_cutoffs([retired], cutoffs, limit=10, exclude=specs.is_retired)
+    shown = fieldindex.apply_cutoffs([retired], cutoffs, limit=10, exclude=None)
+
+    assert hidden == []
+    assert _matched_by(shown) == {"old.md": ("words",)}
+
+
+def _field_with(directory: Path, pages: dict[str, bytes]) -> None:
+    directory.mkdir()
+    for name, content in pages.items():
+        (directory / name).write_bytes(content)
+
+
+def _learning(body: str, *, extra_frontmatter: str = "") -> bytes:
+    return (
+        f"---\ntitle: T\nsummary: s\ncreated: {NOW}\nupdated: {NOW}\n{extra_frontmatter}---\n{body}\n"
+    ).encode()
+
+
+def test_rank_pages_attaches_word_matches(tmp_path):
+    """Verify a page holding a query word carries its match, and no keyword work happens without a tokenizer."""
+    _field_with(
+        tmp_path / "learnings",
+        {"a.md": _learning("the sweep.lock file"), "b.md": _learning("nothing relevant")},
+    )
+    embedder = StubEmbedder()
+
+    matched = fieldindex.rank_pages(
+        tmp_path / "learnings", embedder, "sweep.lock", tokenizer=keywords.TOKENIZERS[0]
+    )
+    unmatched = fieldindex.rank_pages(tmp_path / "learnings", embedder, "sweep.lock")
+
+    assert {page.filename: page.words is not None for page in matched} == {
+        "a.md": True,
+        "b.md": False,
+    }
+    assert all(page.words is None for page in unmatched)
+
+
+def test_rank_pages_does_not_match_frontmatter(tmp_path):
+    """Verify a query naming only a frontmatter value matches no page."""
+    _field_with(
+        tmp_path / "learnings",
+        {"a.md": _learning("plain body", extra_frontmatter="session_id: 7f3a9c\n")},
+    )
+
+    ranking = fieldindex.rank_pages(
+        tmp_path / "learnings", StubEmbedder(), "7f3a9c", tokenizer=keywords.TOKENIZERS[0]
+    )
+
+    assert [page.words for page in ranking] == [None]
+
+
+@pytest.mark.parametrize(
+    ("query", "matches"),
+    [
+        pytest.param("sweep.lock", True, id="identifier-in-title"),
+        pytest.param("retry.backoff", True, id="identifier-in-body"),
+        pytest.param("7f3a9c", False, id="token-only-in-frontmatter"),
+    ],
+)
+def test_rank_pages_matches_a_spec_by_title_and_body_not_frontmatter(tmp_path, query, matches):
+    """Verify a spec's H1 title and body are searched for words, and its frontmatter is not."""
+    directory = tmp_path / "specs"
+    _field_with(
+        directory,
+        {
+            "a.md": (
+                b"---\nstatus: draft\nsession_id: 7f3a9c\n---\n"
+                b"# The sweep.lock design\n\nUse retry.backoff between attempts.\n"
+            )
+        },
+    )
+
+    ranking = fieldindex.rank_pages(
+        directory, StubEmbedder(), query, tokenizer=keywords.TOKENIZERS[0]
+    )
+
+    assert [page.words is not None for page in ranking] == [matches]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"---\ntitle: T\n---\nzebrafish \xff\n", id="invalid-utf8"),
+        pytest.param(b"---\ntitle: T\nzebrafish in an unclosed block\n", id="unclosed-frontmatter"),
+    ],
+)
+def test_rank_pages_matches_a_page_with_invalid_utf8_or_broken_frontmatter(tmp_path, content):
+    """Verify a page the parser cannot read cleanly is still matched on its body words."""
+    _field_with(tmp_path / "learnings", {"a.md": content})
+
+    ranking = fieldindex.rank_pages(
+        tmp_path / "learnings", StubEmbedder(), "zebrafish", tokenizer=keywords.TOKENIZERS[0]
+    )
+
+    assert [page.words is not None for page in ranking] == [True]
+
+
+def test_rank_pages_on_a_missing_field_is_empty(tmp_path):
+    """Verify a missing directory ranks nothing even when a tokenizer is given."""
+    assert (
+        fieldindex.rank_pages(
+            tmp_path / "absent", StubEmbedder(), "anything", tokenizer=keywords.TOKENIZERS[0]
+        )
+        == []
+    )

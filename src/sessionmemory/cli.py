@@ -97,7 +97,9 @@ def _root(
 
 
 app.command(
-    "search", help="Search learnings by meaning, or logs or specs.", rich_help_panel=EVERYDAY
+    "search",
+    help="Search learnings by meaning and exact words, or logs or specs.",
+    rich_help_panel=EVERYDAY,
 )(search_commands.search_command)
 app.add_typer(new_commands.app, name="new", rich_help_panel=EVERYDAY)
 app.command("path", help="Print this project's vault paths.", rich_help_panel=EVERYDAY)(

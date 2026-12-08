@@ -1387,8 +1387,8 @@ that omits one never clears it.
 
 ## `sessionmemory search`
 
-Find the pages nearest in meaning to the query, nearest first. This is the one read an
-agent cannot do with its own tools.
+Find the pages nearest in meaning to the query, or the pages that hold its exact words,
+best first. This is the one read an agent cannot do with its own tools.
 
 | Option              | What it does                                                                                        |
 | ------------------- | --------------------------------------------------------------------------------------------------- |
@@ -1403,7 +1403,9 @@ agent cannot do with its own tools.
 
 Search with a few distinctive words, such as names, identifiers, or error text, rather
 than a sentence. A paraphrase still matches, but keywords separate the page that answers
-from its neighbors more clearly than a question does.
+from its neighbors more clearly than a question does. A query that names an exact
+identifier, flag, file name, or error text also finds a page that holds it when few
+pages do.
 
 ```bash
 sessionmemory search "stripe duplicate webhook event"
@@ -1467,10 +1469,34 @@ log, which covers a whole session, sits near every query about its project. The 
 the answer in a small field of similar pages, such as the logs of a project with few
 sessions, where every page sits near the median.
 
-These numbers come from 143 labeled queries against the learnings and logs of six invented
+A page is also a hit when it holds the query's exact words. This finds a table name,
+flag, file name, or error string that has no clear meaning for the embedding model:
+
+```bash
+sessionmemory search "FOR UPDATE"
+```
+
+```
+~/repos/my-vault/projects/invoice-api/learnings/invoice-numbers-are-sequential-per-customer-account.md
+  Invoice numbers are sequential per customer account
+  Some tax authorities reject gaps, so each account gets its own counter that increments inside the insert transaction.
+```
+
+The match compares each word of the query with the title and body of each page. The
+frontmatter is not compared, and case does not matter. A page is a hit by its words only
+when it holds at least one query term that looks like an identifier: a term that holds
+`.`, `_`, `-`, `/`, or `:`, a term that mixes letters and digits, or a term with an
+uppercase letter after its first character. Examples are `sweep.lock`, `--keep-settings`,
+`v2`, and `VaultCLI`. The page must also hold a query term that at most 2 pages of the
+field hold. A query in plain English words holds no such term, so it finds pages by meaning only.
+
+The hits of the two rules come back as one list. The order combines each page's
+position in the meaning ranking and in the word ranking.
+
+These numbers come from 195 labeled queries against the learnings and logs of six invented
 projects. The queries and the projects are in the
 [search benchmark corpus](../bench/README.md) in this repository. The search returned a
-hit for 6 of the 47 queries with no answer, and missed 48 of the 96 queries with an
+hit for 6 of the 52 queries with no answer, and missed 41 of the 143 queries with an
 answer.
 
 A learning or a log that is longer than 8192 bytes matches a query through any part of
@@ -1480,8 +1506,10 @@ Search refreshes the field's index before it queries, so a page written moments 
 found without a `sessionmemory reindex` first. The first search on a machine downloads the
 embedding model, about 520MB.
 
-`--json` adds the cosine distance, where a smaller number is nearer, and with `--read`
-adds each page's whole file as `content`:
+`--json` adds the cosine distance, where a smaller number is nearer, and `matched_by`,
+the rules that found the page: `meaning`, `words`, or both. A page that only its words
+found still shows its distance. With `--read`, each entry also holds the page's whole file
+as `content`:
 
 ```json
 [
@@ -1489,7 +1517,10 @@ adds each page's whole file as `content`:
     "path": "~/repos/my-vault/projects/invoice-api/learnings/stripe-retries-a-webhook-for-72-hours-so-the-handler-must-be-idempotent.md",
     "title": "Stripe retries a webhook for 72 hours, so the handler must be idempotent",
     "summary": "Stripe redelivers an unacknowledged webhook for up to 72 hours, so the handler records the event id and ignores a repeat.",
-    "distance": 0.19797725975513458
+    "distance": 0.19666744768619537,
+    "matched_by": [
+      "meaning"
+    ]
   }
 ]
 ```
@@ -1557,7 +1588,10 @@ With `--json`, a spec hit adds its `status`, which is `draft`, `shipped`, `super
     "path": "~/repos/my-vault/projects/invoice-api/specs/2026-10-13-export-invoices-as-ubl-2-1-xml.md",
     "title": "Export invoices as UBL 2.1 XML",
     "summary": "Customers in the EU need each invoice as a UBL 2.1 XML file so their accounting software can import it without retyping.",
-    "distance": 0.22222331166267395,
+    "distance": 0.20365428924560547,
+    "matched_by": [
+      "meaning"
+    ],
     "status": "draft"
   }
 ]
@@ -1566,13 +1600,15 @@ With `--json`, a spec hit adds its `status`, which is `draft`, `shipped`, `super
 Specs have their own numbers: a distance of 0.42, a margin of 0.19, and a gap of 0.02
 among the 11 nearest specs. A spec has one page vector, which embeds its title, opening
 text, summary, purpose and decision sections, and headings. Its body is also cut into
-chunks, each with its own vector, so text outside those parts is searchable.
+chunks, each with its own vector, so text outside those parts is searchable. A spec is a
+hit by its words when it holds every term of the query and at least one of those terms
+looks like an identifier.
 
 Specs spread wider than learnings, so their numbers come from a separate measurement: 77
 labeled queries against the specs of the same
-[search benchmark corpus](../bench/README.md). The search returned no spec for 9 of the
+[search benchmark corpus](../bench/README.md). The search returned no spec for 5 of the
 48 queries with an answer, and returned a spec for 24 of the 29 queries without one.
-Precision is 0.28 and recall is 0.81.
+Precision is 0.30 and recall is 0.90.
 
 ## `sessionmemory inject`
 
@@ -1594,17 +1630,18 @@ sessionmemory inject --cwd ~/repos/invoice-api
 
 Durable memory for this project lives in a vault of markdown pages. Nothing below is
 loaded for you: the titles are what the vault holds, and each is one `sessionmemory search`
-away. The project's folder has `learnings/` and `logs/`, searched by meaning, beside
-`specs/`, `runbooks/`, `reference/`, and `backlog.md`, which are ordinary files you Read
-and Edit. `sessionmemory path <kind>` prints one path, where kind is project, learnings,
-logs, specs, runbooks, reference, or backlog; `sessionmemory path --json` prints them
-all for a script.
+away. The project's folder has `learnings/` and `logs/`, searched by meaning and by
+exact words, beside `specs/`, `runbooks/`, `reference/`, and `backlog.md`, which are
+ordinary files you Read and Edit. `sessionmemory path <kind>` prints one path, where kind
+is project, learnings, logs, specs, runbooks, reference, or backlog;
+`sessionmemory path --json` prints them all for a script.
 
   - Before assuming nothing was written down, search: `sessionmemory search "<words>"`
     prints each hit's path, title, and summary, and `--read` prints every hit's whole
     page in one call. Search with a few distinctive words, such as names, identifiers,
-    or error text, rather than a sentence. No hits means nothing is recorded, not that
-    the query needs loosening.
+    or error text, rather than a sentence: a query naming an exact identifier, flag,
+    file name, or error text also finds a page holding it when few pages do. No hits
+    means nothing is recorded, not that the query needs loosening.
   - Past sessions: `sessionmemory search "<words>" --logs`. Search them for why something
     was decided, a fix already tried, a change made outside the repository, or what an
     outside party did. For what code changed and when, use `git log`.

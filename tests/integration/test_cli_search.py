@@ -10,7 +10,7 @@ import pytest
 from typer.testing import CliRunner
 
 from sessionmemory.cli import app
-from sessionmemory.lib import fieldindex
+from sessionmemory.lib import fieldindex, keywords
 
 runner = CliRunner()
 
@@ -55,7 +55,7 @@ def test_search_json_carries_distance(workspace):
 
     payload = json.loads(runner.invoke(app, ["search", "q", "--json"]).stdout)
 
-    assert set(payload[0]) == {"path", "title", "summary", "distance"}
+    assert set(payload[0]) == {"path", "title", "summary", "distance", "matched_by"}
 
 
 def test_search_logs_flag_searches_the_logs_field(workspace):
@@ -108,7 +108,7 @@ def test_search_read_json_carries_the_content(workspace):
 
     payload = json.loads(runner.invoke(app, ["search", "q", "--read", "--json"]).stdout)
 
-    assert set(payload[0]) == {"path", "title", "summary", "distance", "content"}
+    assert set(payload[0]) == {"path", "title", "summary", "distance", "matched_by", "content"}
     assert payload[0]["content"] == path.read_text(encoding="utf-8")
 
 
@@ -154,7 +154,7 @@ def test_search_specs_json_carries_status(workspace):
 
     assert payload
     for entry in payload:
-        assert set(entry) == {"path", "title", "summary", "distance", "status"}
+        assert set(entry) == {"path", "title", "summary", "distance", "matched_by", "status"}
 
 
 def test_search_specs_read_prints_the_whole_spec(workspace):
@@ -175,7 +175,15 @@ def test_search_specs_read_json_carries_content_and_status(workspace):
 
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    assert set(payload[0]) == {"path", "title", "summary", "distance", "status", "content"}
+    assert set(payload[0]) == {
+        "path",
+        "title",
+        "summary",
+        "distance",
+        "matched_by",
+        "status",
+        "content",
+    }
     assert payload[0]["content"] == path.read_text(encoding="utf-8")
     assert payload[0]["status"] == "shipped"
 
@@ -220,13 +228,13 @@ def test_search_empty_learnings_names_specs_and_logs(workspace):
     assert "--logs" in result.output
 
 
-def test_search_learnings_json_has_no_status_key(workspace):
-    """Verify the learnings payload shape is unchanged."""
+def test_search_json_reports_a_page_found_by_meaning_alone(workspace):
+    """Verify a hit admitted by the vector rule with words off is marked as found by meaning."""
     runner.invoke(app, ["new", "learning", "--title", "A", "--summary", "s"])
 
     payload = json.loads(runner.invoke(app, ["search", "q", "--json"]).stdout)
 
-    assert set(payload[0]) == {"path", "title", "summary", "distance"}
+    assert [hit["matched_by"] for hit in payload] == [["meaning"]]
 
 
 @pytest.mark.parametrize(
@@ -250,3 +258,41 @@ def test_search_joins_an_unquoted_query(workspace, mocker):
 
     assert result.exit_code == 0, result.output
     assert spy.call_args.args[2] == "connection pool size"
+
+
+def test_search_json_reports_a_page_found_by_its_words(workspace, monkeypatch):
+    """Verify a page holding the query's exact identifier is a hit marked as found by words."""
+    vault, _ = workspace
+    words_only = fieldindex.Cutoffs(
+        max_distance=-1.0,
+        min_margin=1.0,
+        min_drop=1.0,
+        drop_window=5,
+        words=keywords.WordCutoffs(rule=keywords.WordRule.ALL_TERMS),
+    )
+    monkeypatch.setattr(fieldindex, "default_cutoffs", lambda _field_dir: words_only)
+    runner.invoke(
+        app,
+        [
+            "new",
+            "learning",
+            "--title",
+            "Snap tolerance",
+            "--summary",
+            "s",
+            "--body",
+            "Tune HapticsPolicy.snapTolerance for dials.",
+        ],
+    )
+    runner.invoke(
+        app,
+        ["new", "learning", "--title", "Other", "--summary", "s", "--body", "Nothing related."],
+    )
+    query = "HapticsPolicy.snapTolerance"
+
+    payload = json.loads(runner.invoke(app, ["search", query, "--json"]).stdout)
+    plain = runner.invoke(app, ["search", query])
+
+    assert [(hit["title"], hit["matched_by"]) for hit in payload] == [("Snap tolerance", ["words"])]
+    page = vault / "projects" / "demo" / "learnings" / "snap-tolerance.md"
+    assert f"{page}\n  Snap tolerance\n  s" in plain.stdout

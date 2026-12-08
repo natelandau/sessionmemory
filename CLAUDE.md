@@ -5,8 +5,9 @@
 This project keeps a coding agent's durable memory as markdown. Each registered project
 owns one folder in a vault, and inside it `learnings/` and `logs/` are fields: flat
 directories of pages, each with its own deletable vector index. The CLI creates pages and
-searches them by meaning, and does nothing an agent already does well with Read, Grep,
-and Write. The repository is also a Claude Code plugin (`hooks/`, `skills/`, `agents/`).
+searches them by meaning and by exact words, and does nothing an agent already does well
+with Read, Grep, and Write. The repository is also a Claude Code plugin (`hooks/`,
+`skills/`, `agents/`).
 
 User-facing behavior is documented in `README.md` and `docs/` (`concepts.md`, `cli.md`,
 `plugin.md`, `vault-health.md`). Read those for what a command or hook does; this file

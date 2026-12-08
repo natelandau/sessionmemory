@@ -338,6 +338,19 @@ def body_after_frontmatter(text: str) -> str:
     return _drop_leading_block(_normalize(text))
 
 
+def searchable_text(text: str, *, stem: str) -> tuple[str, str]:
+    """Return a spec's title and its text after frontmatter, for matching its exact words.
+
+    Args:
+        text (str): The full contents of the spec file.
+        stem (str): The filename without its extension, used when no title is found.
+
+    Returns:
+        tuple[str, str]: The title, then the body after frontmatter.
+    """
+    return parse_spec(text, stem=stem).title, body_after_frontmatter(text)
+
+
 def _first_paragraph(text: str) -> str:
     """Return the first prose paragraph of `text`, skipping lists, tables, quotes, and fences."""
     lines: list[str] = []
