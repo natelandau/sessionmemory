@@ -116,9 +116,9 @@ def _locked() -> Generator[None]:
 def update(vault: Path, roots: Mapping[str, str]) -> None:
     """Record roots for `vault` on this machine, keeping every other recorded root.
 
-    Nothing is ever removed, since a root this call does not name can belong to a
-    project that another command is about to use. The file is left untouched when it
-    already holds every given root.
+    Nothing is removed, since a root this call does not name can belong to a project
+    that another command is about to use. Only `remove` drops a root. The file is left
+    untouched when it already holds every given root.
 
     Args:
         vault (Path): The vault root.
@@ -142,3 +142,36 @@ def update(vault: Path, roots: Mapping[str, str]) -> None:
     except OSError as error:
         msg = f"{path.name} cannot be written: {error}"
         raise RootsError(msg, path=path) from error
+
+
+def remove(vault: Path, slug: str) -> str | None:
+    """Forget this machine's root for one of `vault`'s projects, once the project is removed.
+
+    The file is left untouched when it records no root for `slug`.
+
+    Args:
+        vault (Path): The vault root.
+        slug (str): The removed project's slug.
+
+    Returns:
+        str | None: The root that was recorded, or None when there was none.
+
+    Raises:
+        RootsError: When the file cannot be read, or its directory or the file cannot be
+            written.
+    """
+    path = roots_path()
+    try:
+        with _locked():
+            tables = _read_all(path)
+            table = tables.get(_vault_key(vault), {})
+            root = table.pop(slug, None)
+            if root is None:
+                return None
+            if not table:
+                tables.pop(_vault_key(vault), None)
+            atomic.write_text(path, tomli_w.dumps(tables))
+    except OSError as error:
+        msg = f"{path.name} cannot be written: {error}"
+        raise RootsError(msg, path=path) from error
+    return root

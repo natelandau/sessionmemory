@@ -17,7 +17,7 @@ and says so:
   └─ or set [vault] root in ~/.claude/sessionmemory.toml
 ```
 
-Every command except `init`, `delete`, and `doctor` resolves a project from the working
+Every command except `init`, `delete`, `doctor`, and `project remove` resolves a project from the working
 directory, so each one accepts `--cwd`, or `-C`, to name a different directory. A directory that no
 project owns exits 1:
 
@@ -115,16 +115,17 @@ file into `local/`.
 
 ## `sessionmemory project`
 
-Show which project a directory belongs to, register a directory as a project, or record a
-review.
+Show which project a directory belongs to, register a directory as a project, record a
+review, or remove a retired project.
 
 | Command                       | What it does                                                    |
 | ----------------------------- | --------------------------------------------------------------- |
 | `project`                     | Show the directory's project. Exits 1 when it has none.         |
 | `project register [--slug S]` | Register the directory, or connect it to a project (`--slug`).  |
 | `project mark-reviewed`       | Record today as the day this project's learnings were reviewed. |
+| `project remove SLUG [--yes]` | Remove a retired project and delete its folder in the vault.    |
 
-Each one takes `--cwd` and `--json`.
+Each one takes `--json`. Each one except `project remove` takes `--cwd`.
 
 ```bash
 sessionmemory project register --cwd .
@@ -221,6 +222,83 @@ start stops nudging for a review until the date is more than 30 days old:
 
 A date edited in by hand may be written bare, as `reviewed = 2026-08-01`, and reads the
 same. Any other value reads as never reviewed rather than as a broken registry.
+
+`project remove` removes a project that you no longer work on. It deletes the project's
+entry in `_system/registry.toml`, this machine's root for it, and the project's folder
+under `projects/`, with every page, spec, and private file in it. The command takes a
+slug, not a directory, because the checkout of a retired project is often gone. The
+vault's git history keeps every committed file that it deletes. Uncommitted edits and
+the project's `plans/` folder, which git ignores, are gone for good, so commit the vault
+first.
+
+```bash
+sessionmemory project remove invoice-api --yes
+```
+
+```
+✓ removed 'invoice-api'
+  ├─ deleted ~/repos/my-vault/projects/invoice-api
+  ├─ root: ~/repos/invoice-api
+  └─ learnings: 1, logs: 0, specs: 1, other files: 1
+```
+
+Without a terminal, the command needs `--yes`:
+
+```
+✗ removing project 'invoice-api' needs --yes when no one can answer a prompt
+```
+
+`--json` prints what was removed. `folder` is `null` when the project had no folder in
+the vault, and `root` is `null` when this machine records no root for it:
+
+```json
+{
+  "slug": "invoice-api",
+  "folder": "~/repos/my-vault/projects/invoice-api",
+  "root": "~/repos/invoice-api",
+  "files": {
+    "learnings": 1,
+    "logs": 0,
+    "specs": 0,
+    "other": 0
+  }
+}
+```
+
+The command refuses, and changes nothing, in these cases:
+
+- The slug is not registered.
+- You run it from inside a checkout of the project, including any git worktree, or from
+  inside its folder in the vault.
+- The project's folder is a symlink, or holds a folder that you cannot write to. The
+  command checks this first so that a delete does not stop partway.
+- A checkout or git worktree of the project has entries linked into the vault by
+  [`local`](#sessionmemory-local). Removal would leave those links pointing at nothing,
+  so replace each one with a real file first:
+
+```
+✗ ~/repos/invoice-api has entries linked into the vault
+  ├─ CLAUDE.local.md
+  └─ replace each link with a real file, then run the command again
+```
+
+If the folder delete fails after these checks, the command exits 1 and names the folder.
+The project is then already out of the registry, so delete the folder by hand.
+
+If the checkout still exists, the command warns before it removes the project. The
+plugin registers any unregistered git repository with a remote at session start, so a
+session opened in that checkout creates the project again, empty:
+
+```
+! the checkout ~/repos/invoice-api still exists
+  ├─ a session opened there registers it again as a new, empty project
+  └─ delete the checkout too if the project is retired
+```
+
+The command changes only this machine. After the vault syncs, each other machine that
+had a checkout of the project keeps its root for the slug, which `sessionmemory doctor`
+reports with its fix (see [Vault health](vault-health.md)). Links from that machine's
+checkout into the removed folder point at nothing.
 
 The flags `project --register` and `project --mark-reviewed` are deprecated forms of the
 two subcommands. They still work, and they print a warning that names the subcommand.

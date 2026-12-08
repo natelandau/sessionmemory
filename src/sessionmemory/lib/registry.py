@@ -220,6 +220,22 @@ def record_roots(vault: Path, recorded: Mapping[str, str]) -> None:
         raise RegistryError(str(error), path=error.path) from error
 
 
+def forget_root(vault: Path, slug: str) -> None:
+    """Drop this machine's root for a removed project, reporting a failure as `record_roots` does.
+
+    Args:
+        vault (Path): The vault root.
+        slug (str): The removed project's slug.
+
+    Raises:
+        RegistryError: When the roots file cannot be read or written, naming that file.
+    """
+    try:
+        roots.remove(vault=vault, slug=slug)
+    except roots.RootsError as error:
+        raise RegistryError(str(error), path=error.path) from error
+
+
 def load(vault: Path) -> dict[str, Project]:
     """Read the registry.
 

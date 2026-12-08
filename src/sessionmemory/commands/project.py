@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-# Typer resolves annotations from the module's globals to build its CLI.
-from pathlib import Path  # noqa: TC003
+from dataclasses import asdict
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import typer
@@ -22,7 +22,7 @@ from sessionmemory.commands._common import (
     target_dir,
 )
 from sessionmemory.lib import paths as paths_lib
-from sessionmemory.lib import registration, registry
+from sessionmemory.lib import projectremoval, registration, registry
 from sessionmemory.lib.config import today
 
 if TYPE_CHECKING:
@@ -31,12 +31,14 @@ if TYPE_CHECKING:
 app = typer.Typer(
     cls=VersionedGroup,
     invoke_without_command=True,
-    help="Show this directory's project, or register it.",
+    help="Show this directory's project, register it, or remove a project.",
 )
 
 SLUG_OPTION = typer.Option(
     None, "--slug", help="Name the project instead of deriving it from the remote or directory."
 )
+REMOVE_SLUG_ARGUMENT = typer.Argument(..., help="The slug of the project to remove.")
+YES_OPTION = typer.Option(False, "--yes", help="Remove without asking.")  # noqa: FBT003
 # The flag forms predate the subcommands. They stay, hidden, because a plugin older than
 # the CLI on PATH still calls them.
 DEPRECATED_SLUG_OPTION = typer.Option(None, "--slug", hidden=True)
@@ -298,3 +300,93 @@ def mark_reviewed_command(cwd: Path | None = CWD_OPTION, *, as_json: bool = JSON
             report_malformed_registry(vault, error)
         action = "reviewed"
     _report(vault, target, action, as_json=as_json, resolved=resolved)
+
+
+def _describe(removal: projectremoval.ProjectRemoval) -> list[str]:
+    counts = ", ".join(
+        f"{'other files' if kind == 'other' else kind}: {count}"
+        for kind, count in asdict(removal.counts).items()
+    )
+    return [f"root: {removal.root}", counts] if removal.root else [counts]
+
+
+def _agreed(removal: projectremoval.ProjectRemoval, *, yes: bool) -> bool:
+    """Decide whether the removal goes ahead, asking a person at a terminal.
+
+    Raises:
+        Exit: When no one can answer a prompt and `--yes` was not given.
+    """
+    if yes:
+        return True
+    if not _common.interactive():
+        fail(f"removing project {removal.slug!r} needs --yes when no one can answer a prompt")
+    pp.info(f"project {removal.slug!r} in {removal.folder}", details=_describe(removal))
+    return _common.confirm(
+        question=f"Remove project {removal.slug!r} and delete {removal.folder}?",
+        yes="Yes, remove it",
+    )
+
+
+def _remove_project(vault: Path, slug: str, *, yes: bool) -> projectremoval.ProjectRemoval:
+    """Check, confirm, and carry out one removal.
+
+    Returns:
+        projectremoval.ProjectRemoval: What was removed.
+
+    Raises:
+        Exit: When the removal is refused, declined, or fails to finish.
+    """
+    removal = projectremoval.prepare(vault=vault, slug=slug, cwd=Path.cwd())
+    if removal.root_exists:
+        pp.warning(
+            f"the checkout {removal.root} still exists",
+            details=[
+                "a session opened there registers it again as a new, empty project",
+                "delete the checkout too if the project is retired",
+            ],
+        )
+    if not _agreed(removal, yes=yes):
+        pp.info("nothing was removed")
+        raise typer.Exit(1)
+    projectremoval.remove(vault=vault, removal=removal)
+    return removal
+
+
+@app.command("remove")
+def remove_command(
+    slug: str = REMOVE_SLUG_ARGUMENT,
+    *,
+    yes: bool = YES_OPTION,
+    as_json: bool = JSON_OPTION,
+) -> None:
+    """Remove a retired project: its registry entry, this machine's root, and its folder.
+
+    The vault's git history keeps every committed file it removes. Uncommitted edits and
+    the git-ignored `plans/` folder are gone for good.
+
+    Raises:
+        Exit: When the slug is not registered, the command runs inside a checkout of the
+            project or its vault folder, a checkout has entries linked into the vault, the
+            folder cannot be deleted, no one can answer the prompt and `--yes` is missing,
+            or the person says no.
+    """
+    vault = require_vault()
+    try:
+        removal = _remove_project(vault, slug, yes=yes)
+    except projectremoval.RemovalError as error:
+        fail(error.message, error.details)
+    except registry.RegistryError as error:
+        report_malformed_registry(vault, error)
+
+    if as_json:
+        emit_json(
+            {
+                "slug": removal.slug,
+                "folder": str(removal.folder) if removal.folder_exists else None,
+                "root": removal.root or None,
+                "files": asdict(removal.counts),
+            }
+        )
+        return
+    deleted = f"deleted {removal.folder}" if removal.folder_exists else "no folder in the vault"
+    pp.success(f"removed {removal.slug!r}", details=[deleted, *_describe(removal)])

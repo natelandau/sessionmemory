@@ -183,6 +183,37 @@ def _git(cwd: Path, *args: str, input_text: str | None = None) -> subprocess.Com
     return done
 
 
+def worktree_roots(root: Path) -> list[Path]:
+    """List every git work tree of the repository at `root`, since each holds its own links.
+
+    Args:
+        root (Path): A directory in the repository, or a project folder outside git.
+
+    Returns:
+        list[Path]: The resolved work tree roots that exist, the main one first, or just
+            `root` resolved when it is not in a git repository.
+
+    Raises:
+        LocalMdError: When git cannot be run, does not finish in time, or refuses to list
+            the work trees of a repository.
+    """
+    done = _git(root, "worktree", "list", "--porcelain")
+    if done.returncode != 0:
+        stderr = done.stderr.strip()
+        # Any refusal other than git's own verdict, such as `safe.directory`, may hide
+        # work trees whose links a caller must see, as in `checkout`.
+        if gitinfo.NOT_A_REPOSITORY not in stderr.lower():
+            msg = f"git could not list the work trees of {root}"
+            raise LocalMdError(msg, [stderr] if stderr else [])
+        return [root.resolve()]
+    listed = (
+        Path(line.removeprefix("worktree "))
+        for line in done.stdout.splitlines()
+        if line.startswith("worktree ")
+    )
+    return [path.resolve() for path in listed if path.is_dir()]
+
+
 @dataclass(frozen=True)
 class Checkout:
     """The folder entries are linked into, and its project's vault root, slug, and `local/`.
@@ -804,6 +835,18 @@ def entries(co: Checkout) -> list[Entry]:
     listed = _listed(co)
     names = _vault_names(co, listed=listed) | _checkout_names(co, listed)
     return _sorted(entry(co, name) for name in names)
+
+
+def linked_entries(co: Checkout) -> list[Entry]:
+    """List the entries the checkout links into the vault, which a removed folder would break.
+
+    Args:
+        co (Checkout): The checkout to inspect.
+
+    Returns:
+        list[Entry]: The entries in the `linked` state, in `entries` order.
+    """
+    return [item for item in entries(co) if state(item) is State.LINKED]
 
 
 def vault_entries(co: Checkout) -> list[Entry]:
