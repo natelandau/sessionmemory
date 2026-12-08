@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import subprocess
 import uuid
 
-from sessionmemory.lib import log
+import pytest
+
+from sessionmemory.lib import field, log
 from sessionmemory.lib.frontmatter import parse
 
 NOW = "2026-09-01T14:03:11Z"
@@ -86,37 +89,104 @@ def test_a_date_in_the_title_is_not_written_twice(tmp_path):
     assert result.path.name == "2026-09-01-shared-context.md"
 
 
-def test_upsert_records_transcript_and_session_url_when_given(tmp_path):
-    """Verify the transcript path and online link land in frontmatter beside the session id."""
-    result = _upsert(
-        tmp_path,
-        transcript="/home/me/.claude/projects/x/abc.jsonl",
-        session_url="https://claude.ai/code/session_01ABC",
-    )
+def test_upsert_records_machine_and_session_url_when_given(tmp_path):
+    """Verify the machine and online link land in frontmatter beside the session id."""
+    result = _upsert(tmp_path, machine="studio", session_url="https://claude.ai/code/session_01ABC")
 
     meta, _ = parse(result.path.read_text(encoding="utf-8"))
-    assert meta["transcript"] == "/home/me/.claude/projects/x/abc.jsonl"
+    assert meta["machine"] == "studio"
     assert meta["session_url"] == "https://claude.ai/code/session_01ABC"
+    assert "transcript" not in meta
 
 
-def test_upsert_omits_empty_transcript_and_session_url(tmp_path):
-    """Verify a session with no link writes no empty key, so the page stays at six fields."""
+def test_upsert_omits_empty_machine_and_session_url(tmp_path):
+    """Verify a session with no machine or link writes no empty key."""
     result = _upsert(tmp_path)
 
     meta, _ = parse(result.path.read_text(encoding="utf-8"))
-    assert "transcript" not in meta
+    assert "machine" not in meta
     assert "session_url" not in meta
 
 
 def test_upsert_keeps_a_recorded_link_when_a_later_call_omits_it(tmp_path):
-    """Verify an update never clears a transcript or link a first write recorded."""
-    _upsert(tmp_path, transcript="/t/abc.jsonl", session_url="https://claude.ai/code/session_1")
+    """Verify an update never clears a link a first write recorded."""
+    _upsert(tmp_path, session_url="https://claude.ai/code/session_1")
 
     second = _upsert(tmp_path, body="New body.")
 
     meta, _ = parse(second.path.read_text(encoding="utf-8"))
-    assert meta["transcript"] == "/t/abc.jsonl"
     assert meta["session_url"] == "https://claude.ai/code/session_1"
+
+
+def test_upsert_keeps_an_old_transcript_path_and_adds_the_machine(tmp_path):
+    """Verify a log written before machines were recorded keeps its path and gains the machine."""
+    first = _upsert(tmp_path)
+    meta, body = parse(first.path.read_text(encoding="utf-8"))
+    field.write_page(first.path, {**meta, "transcript": "/t/abc.jsonl"}, body)
+
+    second = _upsert(tmp_path, machine="studio")
+
+    meta, _ = parse(second.path.read_text(encoding="utf-8"))
+    assert meta["transcript"] == "/t/abc.jsonl"
+    assert meta["machine"] == "studio"
+
+
+@pytest.mark.parametrize(
+    ("hostname", "expected"),
+    [
+        ("studio", "studio"),
+        ("studio.local", "studio"),
+        ("box.example.com", "box"),
+        ("10.0.0.5", "10.0.0.5"),
+        ("localhost.localdomain", ""),
+        ("", ""),
+    ],
+)
+def test_machine_name_is_the_short_hostname(monkeypatch, hostname, expected):
+    """Verify the machine is the hostname up to its first dot, kept whole for an IP, empty for localhost."""
+    monkeypatch.setattr(log.sys, "platform", "linux")
+    monkeypatch.setattr(log.socket, "gethostname", lambda: hostname)
+
+    assert log.machine_name() == expected
+
+
+def test_machine_name_prefers_the_macos_local_name(monkeypatch, mocker):
+    """Verify a Mac is named by its local hostname, not the name a network assigned it."""
+    monkeypatch.setattr(log.sys, "platform", "darwin")
+    monkeypatch.setattr(log.socket, "gethostname", lambda: "ip-10-1-2-3.corp.example")
+    scutil = mocker.patch.object(
+        log.subprocess,
+        "run",
+        autospec=True,
+        return_value=subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="studio\n", stderr=""
+        ),
+    )
+
+    assert log.machine_name() == "studio"
+    assert scutil.call_args.args[0] == ["scutil", "--get", "LocalHostName"]
+
+
+@pytest.mark.parametrize(
+    "scutil_outcome",
+    [
+        OSError("scutil not found"),
+        subprocess.TimeoutExpired(cmd="scutil", timeout=2),
+        subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="not set"),
+    ],
+)
+def test_machine_name_falls_back_to_the_hostname_when_scutil_fails(
+    monkeypatch, mocker, scutil_outcome
+):
+    """Verify a Mac whose local hostname cannot be read is named by its hostname."""
+    monkeypatch.setattr(log.sys, "platform", "darwin")
+    monkeypatch.setattr(log.socket, "gethostname", lambda: "studio.local")
+    if isinstance(scutil_outcome, BaseException):
+        mocker.patch.object(log.subprocess, "run", autospec=True, side_effect=scutil_outcome)
+    else:
+        mocker.patch.object(log.subprocess, "run", autospec=True, return_value=scutil_outcome)
+
+    assert log.machine_name() == "studio"
 
 
 def test_upsert_fills_a_link_a_first_write_lacked(tmp_path):

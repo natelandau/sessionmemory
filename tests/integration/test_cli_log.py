@@ -54,9 +54,11 @@ def test_log_with_unusable_title_fails(workspace):
     assert result.exit_code == 1
 
 
-def test_log_records_transcript_and_url(workspace):
-    """Verify --transcript and --url land in the page's frontmatter."""
+def test_log_records_machine_and_url(workspace, monkeypatch):
+    """Verify the short hostname and --url land in the page's frontmatter."""
     vault, _ = workspace
+    monkeypatch.setattr("sessionmemory.lib.log.sys.platform", "linux")
+    monkeypatch.setattr("sessionmemory.lib.log.socket.gethostname", lambda: "studio.local")
     result = runner.invoke(
         app,
         [
@@ -65,8 +67,6 @@ def test_log_records_transcript_and_url(workspace):
             "s2",
             "--title",
             "Linked",
-            "--transcript",
-            "/home/me/.claude/projects/x/s2.jsonl",
             "--url",
             "https://claude.ai/code/session_01ABC",
         ],
@@ -75,8 +75,29 @@ def test_log_records_transcript_and_url(workspace):
     assert result.exit_code == 0, result.output
     page = next((vault / "projects" / "demo" / "logs").glob("*.md"))
     text = page.read_text(encoding="utf-8")
-    assert "transcript: /home/me/.claude/projects/x/s2.jsonl" in text
+    assert "machine: studio\n" in text
     assert "session_url: https://claude.ai/code/session_01ABC" in text
+
+
+def test_log_accepts_and_ignores_transcript(workspace):
+    """Verify an older caller's --transcript succeeds and records no path."""
+    vault, _ = workspace
+    result = runner.invoke(
+        app,
+        [
+            "log",
+            "--session-id",
+            "s3",
+            "--title",
+            "Old caller",
+            "--transcript",
+            "/home/me/.claude/projects/x/s3.jsonl",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    page = next((vault / "projects" / "demo" / "logs").glob("*.md"))
+    assert "transcript:" not in page.read_text(encoding="utf-8")
 
 
 def test_log_title_comes_from_the_environment_over_the_flag(workspace, monkeypatch):

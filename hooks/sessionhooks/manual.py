@@ -136,7 +136,6 @@ class ManualSweep:
             window=[],
             cwd=str(self.cwd),
             session_id=session_id,
-            transcript_path=transcript_path,
             session_url=transcript.session_url(entries),
             started=transcript.session_start(entries),
         )

@@ -73,7 +73,6 @@ class SweepJob:
     window: list[dict[str, Any]]
     cwd: str
     session_id: str
-    transcript_path: str = ""
     session_url: str = ""
     started: str = ""
 
@@ -366,7 +365,6 @@ class Sweep:
                 window=window,
                 cwd=str(event.get("cwd") or Path.cwd()),
                 session_id=session_id,
-                transcript_path=str(transcript_path),
                 # Read from every entry rather than the window: the bridge entry is
                 # written at the top of the transcript, before any compaction.
                 session_url=transcript.session_url(entries),
@@ -477,8 +475,6 @@ class Sweep:
             "--cwd",
             job.cwd,
         ]
-        if job.transcript_path:
-            args += ["--transcript", job.transcript_path]
         if job.session_url:
             args += ["--url", job.session_url]
         if title:

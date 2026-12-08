@@ -103,18 +103,25 @@ def test_begin_renders_the_manual_prompt(manual_factory, target: Target) -> None
     assert "--title" in log_line
 
 
-def test_begin_finds_the_session_transcript(manual_factory, tmp_path: Path, target: Target) -> None:
-    """Verify the log command names the session's own transcript."""
-    # Given the session's transcript under the Claude config dir
+def test_begin_reads_the_session_link_from_its_transcript(
+    manual_factory, tmp_path: Path, target: Target
+) -> None:
+    """Verify the log command carries the link read from the session's own transcript."""
+    # Given a bridged session's transcript under the Claude config dir
     transcript = tmp_path / "claude" / "projects" / "-some-repo" / "sess-1.jsonl"
     transcript.parent.mkdir(parents=True)
-    transcript.write_text(json.dumps({"type": "user", "timestamp": "2026-10-25T10:00:00Z"}) + "\n")
+    entries = [
+        {"type": "user", "timestamp": "2026-10-25T10:00:00Z"},
+        {"type": "bridge-session", "bridgeSessionId": "cse_01ABC"},
+    ]
+    transcript.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
 
     # When starting a manual sweep
     prompt = manual_factory().begin()
 
-    # Then the log command passes that transcript
-    assert f"--transcript {transcript}" in prompt
+    # Then the log command passes the link and not the transcript path
+    assert "--url https://claude.ai/code/session_01ABC" in prompt
+    assert "--transcript" not in prompt
 
 
 def test_finish_without_begin_is_refused(manual_factory) -> None:

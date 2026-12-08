@@ -564,8 +564,8 @@ def test_gate_above_threshold_returns_job(tmp_path: Path) -> None:
     assert len(result.window) == len(entries)
 
 
-def test_gate_carries_the_transcript_path_and_online_link(tmp_path: Path) -> None:
-    """Verify the job knows where its transcript lives and how to reach the session online."""
+def test_gate_carries_the_online_link(tmp_path: Path) -> None:
+    """Verify the job knows how to reach the session online."""
     # Given a bridged transcript above the threshold
     store = store_at(tmp_path)
     entries = [{"type": "bridge-session", "bridgeSessionId": "cse_01XYZ"}, *_meaningful(6)]
@@ -574,9 +574,8 @@ def test_gate_carries_the_transcript_path_and_online_link(tmp_path: Path) -> Non
     sweep = Sweep(store, SessionMemoryConfig(min_exchanges=5), _FakeRunner([]))
     # When gating
     result = sweep._gate({"cwd": str(tmp_path), "transcript_path": str(t_file)})
-    # Then both are carried on the job
+    # Then the link is carried on the job
     assert result is not None
-    assert result.transcript_path == str(t_file)
     assert result.session_url == "https://claude.ai/code/session_01XYZ"
 
 
@@ -2177,8 +2176,8 @@ def test_run_job_prompt_carries_a_ready_to_run_log_command(tmp_path: Path) -> No
     assert "--session-id sess-xyz" in runner.prompt
 
 
-def test_run_job_log_command_names_the_transcript_and_link(tmp_path: Path) -> None:
-    """Verify the composed log command passes the transcript path and online link."""
+def test_run_job_log_command_names_the_link(tmp_path: Path) -> None:
+    """Verify the composed log command passes the online link."""
     store = _job_store(tmp_path)
     runner = _RecordingRunner()
     sweep = Sweep(store, SessionMemoryConfig(), runner, _FakeVault(_target_at(tmp_path / "vault")))
@@ -2188,18 +2187,16 @@ def test_run_job_log_command_names_the_transcript_and_link(tmp_path: Path) -> No
             window=[],
             cwd=str(tmp_path),
             session_id="sess-xyz",
-            transcript_path="/t/sess-xyz.jsonl",
             session_url="https://claude.ai/code/session_01XYZ",
         )
     )
 
     assert runner.prompt is not None
-    assert "--transcript /t/sess-xyz.jsonl" in runner.prompt
     assert "--url https://claude.ai/code/session_01XYZ" in runner.prompt
 
 
 def test_run_job_log_command_omits_what_the_session_lacks(tmp_path: Path) -> None:
-    """Verify an unbridged session's command carries no empty --url or --transcript."""
+    """Verify an unbridged session's command carries no empty --url."""
     store = _job_store(tmp_path)
     runner = _RecordingRunner()
     sweep = Sweep(store, SessionMemoryConfig(), runner, _FakeVault(_target_at(tmp_path / "vault")))
@@ -2208,7 +2205,6 @@ def test_run_job_log_command_omits_what_the_session_lacks(tmp_path: Path) -> Non
 
     assert runner.prompt is not None
     assert "--url" not in runner.prompt
-    assert "--transcript" not in runner.prompt
 
 
 def test_run_job_does_not_record_a_productive_sweep_as_empty(tmp_path: Path) -> None:

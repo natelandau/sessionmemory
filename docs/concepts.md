@@ -293,8 +293,9 @@ on every call. The page is titled for the date and clock time the session began,
 dated for the day the title names, so a session that crosses midnight is filed under the
 day it started and two sessions on one day get two distinct names.
 A long session is swept more than once, so each sweep resends the earlier summary
-blocks. The page's frontmatter names the transcript on disk as `transcript` and, when
-the session was reachable from claude.ai, its link as `session_url`, so a reader can
+blocks. The page's frontmatter names the computer that ran the session as `machine`,
+since the session's transcript stays on that computer. When the session was reachable
+from claude.ai, the frontmatter also holds its link as `session_url`, so a reader can
 go from a log to the conversation behind it.
 
 Logs are never injected into a session. Search them on request:

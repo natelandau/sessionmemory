@@ -28,7 +28,9 @@ TITLE = typer.Option(
 SUMMARY = typer.Option("", "--summary", help="One sentence a search result shows.")
 BODY = typer.Option("", "--body", help="Markdown body. Replaces what is there.")
 BODY_FILE = typer.Option(None, "--body-file", help="Read the body from a file, or stdin for '-'.")
-TRANSCRIPT = typer.Option("", "--transcript", help="Path to this session's transcript on disk.")
+# Accepted and ignored: plugins older than this CLI still pass it, and rejecting it
+# would lose their session log.
+TRANSCRIPT = typer.Option("", "--transcript", hidden=True)
 URL = typer.Option("", "--url", help="Where this session can be opened online.")
 JSON = typer.Option(
     False,  # noqa: FBT003
@@ -37,13 +39,13 @@ JSON = typer.Option(
 )
 
 
-def log_command(  # noqa: PLR0913, PLR0917
+def log_command(  # noqa: PLR0913
     session_id: str = SESSION_ID,
     title: str = TITLE,
     summary: str = SUMMARY,
     body: str = BODY,
     body_file: Path | None = BODY_FILE,
-    transcript: str = TRANSCRIPT,
+    _transcript: str = TRANSCRIPT,
     url: str = URL,
     cwd: Path | None = CWD_OPTION,
     *,
@@ -72,7 +74,7 @@ def log_command(  # noqa: PLR0913, PLR0917
             body=body,
             now=now(),
             today=today(),
-            transcript=transcript,
+            machine=log.machine_name(),
             session_url=url,
         )
     except field.PageError as error:
