@@ -86,7 +86,6 @@ def colored(tmp_path):
         pytest.param(["search", "anything", "--specs", "--json"], id="search-specs"),
         pytest.param(["inject", "--json"], id="inject"),
         pytest.param(["reindex", "--json"], id="reindex"),
-        pytest.param(["reconcile", "--json"], id="reconcile"),
         pytest.param(["log", "--session-id", "s", "--title", "t", "--json"], id="log"),
     ],
 )

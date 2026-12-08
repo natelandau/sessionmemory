@@ -389,12 +389,17 @@ is recorded as nothing at all. Then it does four jobs, in order:
    spec that has neither a `summary` nor a paragraph under its title. A spec with no
    frontmatter block gets one holding only the keys the pass sets. It never changes a
    spec's body.
-4. **The session log.** One page per session, written through `sessionmemory log`, which
-   replaces the page's whole body on every call. The page is titled with the date and
-   clock time the session began, in local time, so two sessions on one day are told
-   apart by when each started.
+4. **The session log.** A page for a session that left something git does not record:
+   a decision and its reason that no spec holds, a fix that was tried, a change made by
+   hand outside the repository, or something an outside party did. A session that only
+   changed code gets no log, because its commits and pull request record the work. The
+   log has one `## Summary` section of short dated blocks. It is written through
+   `sessionmemory log`, which replaces the page's whole body on every call. The page is
+   titled with the date and clock time the session began, in local time, so two
+   sessions on one day are told apart by when each started.
 
-Most sessions produce nothing for jobs 1 to 3, and that is the correct outcome. Three
+Most sessions produce nothing for jobs 1 to 3, and many produce no log. That is the
+correct outcome. Three
 floors keep trivial sessions out of the vault, and below any one of them the whole pass
 is skipped. Two of the three are measured on your messages alone, so a long agent reply
 to one short instruction never clears them. A slash command that sends the agent a
@@ -554,7 +559,7 @@ redundant is a judgment, so curation is yours to start.
 
 | Command                  | What it does                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------- |
-| `/sessionmemory:review`  | Curates the learnings and reconciles log commits with the trunk               |
+| `/sessionmemory:review`  | Curates the learnings                                                         |
 | `/sessionmemory:backlog` | Triages `backlog.md`, then ranks what is left by impact and effort            |
 | `/sessionmemory:handoff` | Writes a consume-once handoff of the current task, for the next session       |
 | `/sessionmemory:sweep`   | Records this session into the vault now, in this session                      |
@@ -563,12 +568,10 @@ redundant is a judgment, so curation is yours to start.
 `cli` is the one skill a session can reach on its own. The other four run only
 when you ask for them. [Sweeping by hand](#sweeping-by-hand) describes `sweep`.
 
-`review` handles the learnings field and the commit lists in the logs. `backlog`
-handles `backlog.md`. Neither touches the other's files, except that `review` adds a
-backlog line for a page that turns out to be deferred work. For the logs, `review` runs
-[`sessionmemory reconcile`](cli.md#sessionmemory-reconcile), which rewrites only the
-`## Changes` section of a log. `backlog` rewrites an item that a reader without the
-original session cannot follow. It stops to ask before it closes, removes, or rewrites an
+`review` handles the learnings field. `backlog` handles `backlog.md`. Neither touches
+the other's files, except that `review` adds a backlog line for a page that turns out to
+be deferred work. `backlog` rewrites an item that a reader without the original session
+cannot follow. It stops to ask before it closes, removes, or rewrites an
 item that a reviewer judged with low confidence. When a reviewer cannot tell what an item
 means, `backlog` asks you to explain the item or delete it. Pass `--yes`, as in
 `/sessionmemory:backlog --yes`, to apply those too and read them in the report

@@ -46,7 +46,7 @@ vault reports no findings, and so no paths.
   _system/registry.toml              registered projects: slug, git remotes, review date
   projects/<slug>/
     learnings/<name>.md              a field: one fact per page, searched by meaning
-    logs/<date>-<time>.md            a field: one page per past session
+    logs/<date>-<time>.md            a field: past sessions git does not record
     specs/<date>-<name>.md           one design record per feature, indexed for search
     plans/<date>-<name>.md           scratch, never committed
     runbooks/<name>.md               step-by-step procedures to follow by hand
@@ -137,8 +137,6 @@ bullets under it are its detail. Finished work is deleted with its detail, never
 | `sessionmemory doctor --json`                   | Report everything off in the vault. Never edits.      |
 | `sessionmemory reindex --all --json`            | Bring every project's indexes up to date.             |
 | `sessionmemory reindex --cwd <dir> --json`      | Bring one project's indexes up to date.               |
-| `sessionmemory reconcile --dry-run --cwd <dir>` | Preview fixing commit lists in one project's logs.    |
-| `sessionmemory reconcile --cwd <dir>`           | Rewrite those commit lists. Ask first.                |
 | `sessionmemory delete <file>...`                | Delete vault files and their index rows. Ask first.   |
 | `sessionmemory search "<words>" --cwd <dir>`    | Find learnings by meaning. Add `--logs` or `--specs`. |
 | `sessionmemory path --json --cwd <dir>`         | Print every vault path for one project.               |
@@ -150,11 +148,6 @@ Commands other than `doctor`, `delete`, and `reindex --all` act on one project, 
 for every option.
 
 `delete` has no confirmation prompt and no dry run, so the person's yes is the only check.
-
-`reconcile` leaves a line it cannot prove right as it is and counts it as unchecked. Each
-warning gives the reason and lists the logs that hold the line. With `--json`,
-`note_logs` maps each reason in `notes` to those logs. Show the warnings to the person.
-Edit a line only when its warning names the fix, and ask first.
 
 ## Doctor findings and their fixes
 
@@ -177,7 +170,6 @@ finding is a suggestion, and the command always exits 0.
 | `backlog`     | A backlog line is ticked `- [x]`                        | Delete the line and its detail.                                            |
 | `reference`   | A file names a vault file that does not exist           | Correct the name, write the missing file, or remove the mention.           |
 | `spec`        | A spec's `status` or `superseded_by` is not usable      | Set a valid status, or name the real replacement spec.                     |
-| `commits`     | A log lists commits no branch holds                     | Run `reconcile --dry-run`, show the person, then `reconcile`.              |
 | `index`       | An index is behind its files, from an older version, or cannot be opened | Run `sessionmemory reindex --all`.                                         |
 | `local`       | A private file or its link has a problem, or a file names another machine's home | Follow the remedy in the message. Ask before moving or overwriting a file. |
 | `doctor`      | A check itself failed                                   | Report the message. The other checks still ran.                            |

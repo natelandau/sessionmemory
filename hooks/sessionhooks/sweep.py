@@ -408,11 +408,11 @@ class Sweep:
     def _prepare(self, job: SweepJob, *, title: str = "") -> tuple[Target, str] | str:
         """Resolve where to write and compose this session's log command, or the skip reason.
 
-        The command is built here rather than run here: a session the model
-        judges empty must leave no log behind, and a file scaffolded before the
+        The command is built here rather than run here: a session whose work git
+        already records must leave no log behind, and a file scaffolded before the
         model runs cannot be un-created without deleting a note. Every argument
         is resolved so the model only runs the command, never composes one, and
-        the CLI still owns the filename, the frontmatter, and `## Changes`.
+        the CLI still owns the filename and the frontmatter.
         """
         if self.vault is None:
             return "no CLI: neither PATH nor the plugin shim"

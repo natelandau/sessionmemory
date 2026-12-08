@@ -9,7 +9,7 @@ This repository's durable memory lives in its own folder of a vault. The folder
 holds:
 
 - `learnings/`, a flat field of markdown pages, searched by meaning.
-- `logs/`, a field with one page per past session, searched by meaning.
+- `logs/`, a field of past sessions git does not record, searched by meaning.
 - `specs/`, design records, indexed for `search --specs`, not a field.
 - `plans/`, `runbooks/`, and `reference/`, ordinary files.
 - `backlog.md`, the list of open work.
@@ -42,9 +42,9 @@ Search with a few distinctive words: names, identifiers, error text. Keywords se
 the page that answers from its neighbors more clearly than a full sentence does, and
 a paraphrase of those words still matches.
 
-Search the logs for why something was decided, what happened the last time an area
-changed, or whether a fix was already tried. Learnings hold the distilled facts. Logs
-hold the history.
+Search the logs for why something was decided, a fix already tried, a change made
+outside the repository, or what an outside party did. For what code changed and when,
+use `git log`. Learnings hold the distilled facts.
 
 Search specs before designing or changing a feature. A search matches a spec's whole
 text, and the hit shows the spec's summary. A search hides superseded and

@@ -29,13 +29,11 @@ speaks the format.
 - Python 3.13 or 3.14. `uv` downloads one when none is installed.
 - git. The vault is a git repository, and a project is registered by its git remote.
 - Claude Code, to run the plugin. The CLI works on its own without it.
-- Optional: the [GitHub CLI](https://cli.github.com/) (`gh`), signed in. `sessionmemory
-  reconcile` uses it to find the commit a squash-merged pull request landed as, when a
-  project's `origin` is on GitHub.
 
 The first search downloads the `nomic-embed-text-v1.5` embedding model, about 520MB, and
-caches it under `~/.cache/sessionmemory/models`. `sessionmemory reconcile` runs
-`git fetch origin` and asks GitHub through `gh`. Nothing else touches the network.
+caches it under `~/.cache/sessionmemory/models`. The plugin's end-of-session sweep runs
+`claude -p`, which sends the session's transcript to the model. The only other network
+access is the vault sync, which is off unless you turn on `vault.sync`.
 
 ## Install
 
@@ -220,9 +218,9 @@ all for a script.
     page in one call. Search with a few distinctive words, such as names, identifiers,
     or error text, rather than a sentence. No hits means nothing is recorded, not that
     the query needs loosening.
-  - Past sessions, one page each: `sessionmemory search "<words>" --logs`. Search them
-    for why something was decided, what happened the last time an area changed, or
-    whether a fix was already tried.
+  - Past sessions: `sessionmemory search "<words>" --logs`. Search them for why something
+    was decided, a fix already tried, a change made outside the repository, or what an
+    outside party did. For what code changed and when, use `git log`.
   - Open work: read `backlog.md`. Any top-level bullet is an open item, and the
     indented lines under it are its detail. Under a
     `## <kind>` heading (feat, fix, refactor, perf, docs, test, build, ci, decide), the

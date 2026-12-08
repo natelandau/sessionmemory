@@ -16,7 +16,6 @@ from sessionmemory.commands import log as log_commands
 from sessionmemory.commands import new as new_commands
 from sessionmemory.commands import path as path_commands
 from sessionmemory.commands import project
-from sessionmemory.commands import reconcile as reconcile_commands
 from sessionmemory.commands import reindex as reindex_commands
 from sessionmemory.commands import search as search_commands
 from sessionmemory.commands._common import VersionedGroup, emit_value
@@ -120,11 +119,6 @@ app.command(
     help="Rebuild this project's search indexes, or every project's.",
     rich_help_panel=MAINTENANCE,
 )(reindex_commands.reindex_command)
-app.command(
-    "reconcile",
-    help="Update this project's session logs to match the commits on its default branch.",
-    rich_help_panel=MAINTENANCE,
-)(reconcile_commands.reconcile_command)
 app.command(
     "export",
     help="Write this project's learnings or logs as a .memoryfield.zip.",

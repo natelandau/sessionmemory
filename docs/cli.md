@@ -1527,9 +1527,9 @@ all for a script.
     page in one call. Search with a few distinctive words, such as names, identifiers,
     or error text, rather than a sentence. No hits means nothing is recorded, not that
     the query needs loosening.
-  - Past sessions, one page each: `sessionmemory search "<words>" --logs`. Search them
-    for why something was decided, what happened the last time an area changed, or
-    whether a fix was already tried.
+  - Past sessions: `sessionmemory search "<words>" --logs`. Search them for why something
+    was decided, a fix already tried, a change made outside the repository, or what an
+    outside party did. For what code changed and when, use `git log`.
   - Open work: read `backlog.md`. Any top-level bullet is an open item, and the
     indented lines under it are its detail. Under a
     `## <kind>` heading (feat, fix, refactor, perf, docs, test, build, ci, decide), the
@@ -1617,104 +1617,6 @@ than 30 days ago, gets one more line under its titles:
 
 Local entries waiting in the checkout are not part of this block. The plugin's session
 start reports them from `local sync` (see [SessionStart](plugin.md#sessionstart)).
-
-## `sessionmemory reconcile`
-
-Update this project's session logs to match the commits on its default branch, called the
-trunk below. The command reads the commits each log lists under `## Changes` and fixes the
-ones that no longer exist. It rewrites only that section. The `## Summary` text and the log's `updated` date
-stay as they are.
-
-For each logged commit, the command decides in this order:
-
-1. If the commit is on the trunk, it keeps the line.
-2. If the `origin` remote is on GitHub, the command asks GitHub about the commit's pull
-   requests. A merged pull request replaces the line with the commit that landed on the
-   trunk. After a rebase merge, each commit is replaced by its own rebased copy, found by
-   its patch among the trunk commits below the merge commit. If no single copy matches,
-   as after a squash merge, the line becomes the merge commit. An open pull request
-   leaves the line. If GitHub cannot answer, the command
-   leaves the line and reports it as unchecked.
-
-   If the trunk was rewritten after the merge, the merge commit that GitHub reports is
-   not on the trunk. The command then looks for one trunk commit with the same changes
-   as the logged commit, and next for one with the same changes as the merge commit.
-   The line becomes that commit. If no single trunk commit matches, the command leaves
-   the line and reports it as unchecked.
-3. If a branch or a tag still holds the commit, the command leaves the line, because the
-   work is in progress.
-4. If exactly one trunk commit has the same changes as the logged commit, the line becomes
-   that commit. This occurs when the trunk was rewritten after the commit landed on it.
-   The search covers the first 100 trunk commits after the point where the commit and
-   the trunk split.
-5. If `git fetch origin` failed, the command leaves the line and reports it as unchecked,
-   because the trunk on `origin` can hold the commit.
-6. If the repository is a shallow clone, the command leaves the line and reports it as
-   unchecked, because a clone with cut-off history cannot prove the commit is gone.
-7. If `origin` does not fetch every branch, as in a clone made with `--single-branch`,
-   the command leaves the line and reports it as unchecked, because a branch the clone
-   never fetches can hold the commit.
-8. Otherwise the commit is gone, and the command removes the line.
-
-A short sha that matches more than one commit is left as it is and reported as unchecked.
-When a logged commit is not on the local trunk, the command runs `git fetch origin` before
-it decides. It does not fetch when every logged commit is on the local trunk, or when
-the repository has no `origin`. The fetch is the only change the command makes to the
-repository. The `gh` command is needed only when `origin` is on GitHub. The command
-exits 1 if the project has no absolute root on this machine, if the root is not the top-level
-directory of a git repository, or if git cannot answer a question.
-
-| Option      | What it does                              |
-| ----------- | ----------------------------------------- |
-| `--cwd`     | Directory to resolve the project from.    |
-| `--dry-run` | Report what would change without writing. |
-| `--json`    | Emit JSON instead of prose.               |
-
-```bash
-sessionmemory reconcile --dry-run --cwd .
-```
-
-```
-reconciler   logs changed  replaced  dropped  in progress  unchecked
-log-commits             1         0        1            0          0
-log-commits would change
-  └─ 2026-10-01-09-00.md
-~ [dry-run] no log was rewritten
-```
-
-On a terminal, a non-zero count is colored: green for replaced, red for dropped, cyan
-for in progress, and yellow for unchecked. Zeros are dimmed. The reason for each
-unchecked line follows the logs as a warning, with the logs that hold those lines below
-it. If the reason is about one commit, the warning names that commit, and its pull
-request when GitHub reported one.
-
-The same run without `--dry-run` prints the same counts, says `log-commits changed`
-above the logs, and rewrites them.
-
-```bash
-sessionmemory reconcile --json --dry-run --cwd .
-```
-
-```json
-[
-  {
-    "reconciler": "log-commits",
-    "changed": [
-      "~/repos/my-vault/projects/invoice-api/logs/2026-10-01-09-00.md"
-    ],
-    "replaced": 0,
-    "dropped": 1,
-    "in_progress": 0,
-    "unchecked": 0,
-    "notes": [],
-    "note_logs": {}
-  }
-]
-```
-
-`changed` lists the logs whose commit list changes, also on a dry run. `notes` holds the
-reason for each unchecked line. `note_logs` maps each reason in `notes` to the filenames
-of the logs that hold its lines.
 
 ## `sessionmemory reindex`
 

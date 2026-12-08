@@ -50,6 +50,6 @@ automatic sweep this one finished, so never skip it and never run it in a later 
 ## Step 4: report
 
 Tell the user in a few lines what you recorded: each learning's title, each
-backlog line, any spec whose status you changed, and the log's summary. Then
-pass on every note the check printed. When you recorded nothing, say so in one
-line. Do not commit the vault; the hooks do.
+backlog line, any spec whose status you changed, and the log's summary if you
+wrote one. Then pass on every note the check printed. When you recorded nothing,
+say so in one line. Do not commit the vault; the hooks do.
