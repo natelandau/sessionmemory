@@ -1,3 +1,10 @@
+## v0.25.0 (2026-12-08)
+
+### Feat
+
+- **search**: match exact words beside meaning (#43)
+- **project**: add project remove for retired projects (#42)
+
 ## v0.24.0 (2026-12-08)
 
 ### Feat
