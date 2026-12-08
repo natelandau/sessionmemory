@@ -103,6 +103,8 @@ section. When ruff requires such a section, pass an explicit `help=` at registra
   and the `local` subcommands.
 - `tests/integration/test_cli_machine_output.py` checks this in a subprocess with color
   forced. `CliRunner` cannot, since the console picks its color system at import.
+- `pp.info` prints to stdout, so it corrupts output a caller parses. A note printed
+  beside an emitted value uses `pp.warning`, which prints to stderr.
 
 ## Invariants
 
@@ -194,7 +196,9 @@ never the other way round.
 `lib/inject.build` never reads the index and never includes a page body, so its cost
 scales with page count, not page length. The guidance block's text is the only place a
 session learns how to use the vault, so a CLI change that alters a command it names
-must update it.
+must update it. `README.md` and `docs/cli.md` paste the guidance block and the
+`--prompt` text, and `tests/unit/test_doc_copies.py` fails when a copy drifts. Fix a
+copy by pasting the command's real output.
 
 ## The Plugin
 
@@ -245,6 +249,15 @@ No test reads the developer's real vault. `tests/_vault_guard.py` fails any open
 listing, or database connection inside it, so build what a test needs in `tmp_path`.
 Test data uses invented project names, paths, and accounts, never real ones.
 
+To run the suite on a second Python version, give it its own environment. A bare
+`uv run --python 3.13` fails about 140 tests, because tests that start `uv` rebuild the
+environment with the default Python:
+
+```bash
+export UV_PYTHON=3.13 UV_PROJECT_ENVIRONMENT=/tmp/sessionmemory-venv-3.13
+uv sync && uv run duty test
+```
+
 ## Documentation
 
 `README.md` and `docs/` are for a stranger on GitHub. The README leads with what a person
@@ -252,6 +265,8 @@ gets, not with the CLI. A new command, option, `doctor` check, settings key, or 
 default is a documentation change too. Output in `docs/` is pasted from real runs against
 a scratch vault holding one project, `invoice-api`, with the home directory shortened to
 `~`. Nothing in the docs names a real machine, user, repository, or page.
+`docs/cli.md` documents each command's surface and behavior, never its terminal prompts
+or how to answer them.
 
 `lib/agent_skill.md` is what `sessionmemory --skill` prints, and an agent follows it
 verbatim. Before every pull request, squash, rebase, fast-forward, or merge onto `main`,

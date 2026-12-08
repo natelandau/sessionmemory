@@ -1962,6 +1962,9 @@ Help me manage my sessionmemory vault.
 3. Run `sessionmemory doctor --json`.
 4. Give me an overview of that scope: one line per project with what doctor found there.
 5. Ask what I want help with, and offer up to three suggestions from what you found.
+   A project that looks retired, such as one whose checkout is gone and whose newest log
+   is months old, is a fair suggestion to remove with `sessionmemory project remove`.
+   Run it only after I agree.
 
 Ask me before you delete, move, or overwrite anything.
 ```
