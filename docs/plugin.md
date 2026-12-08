@@ -554,7 +554,7 @@ redundant is a judgment, so curation is yours to start.
 
 | Command                  | What it does                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------- |
-| `/sessionmemory:review`  | Curates the learnings and reconciles log commits with the trunk               |
+| `/sessionmemory:review`  | Curates the learnings                                                         |
 | `/sessionmemory:backlog` | Triages `backlog.md`, then ranks what is left by impact and effort            |
 | `/sessionmemory:handoff` | Writes a consume-once handoff of the current task, for the next session       |
 | `/sessionmemory:sweep`   | Records this session into the vault now, in this session                      |
@@ -563,11 +563,9 @@ redundant is a judgment, so curation is yours to start.
 `cli` is the one skill a session can reach on its own. The other four run only
 when you ask for them. [Sweeping by hand](#sweeping-by-hand) describes `sweep`.
 
-`review` handles the learnings field and the commit lists in the logs. `backlog`
+`review` handles the learnings field. `backlog`
 handles `backlog.md`. Neither touches the other's files, except that `review` adds a
-backlog line for a page that turns out to be deferred work. For the logs, `review` runs
-[`sessionmemory reconcile`](cli.md#sessionmemory-reconcile), which rewrites only the
-`## Changes` section of a log. `backlog` rewrites an item that a reader without the
+backlog line for a page that turns out to be deferred work. `backlog` rewrites an item that a reader without the
 original session cannot follow. It stops to ask before it closes, removes, or rewrites an
 item that a reviewer judged with low confidence. When a reviewer cannot tell what an item
 means, `backlog` asks you to explain the item or delete it. Pass `--yes`, as in
