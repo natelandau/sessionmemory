@@ -1,3 +1,9 @@
+## v0.26.0 (2026-12-08)
+
+### Feat
+
+- **log**: record the session's machine, not transcript path
+
 ## v0.25.0 (2026-12-08)
 
 ### Feat
