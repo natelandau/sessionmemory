@@ -90,3 +90,46 @@ def test_load_reports_an_unreadable_file(tmp_path, content):
         roots.load(tmp_path)
 
     assert caught.value.path == path
+
+
+def test_remove_drops_one_slug_and_keeps_the_rest(tmp_path):
+    """Verify removing a slug returns its root and keeps every other root."""
+    roots.update(tmp_path, {"invoice-api": "/repos/invoice-api", "billing": "/repos/billing"})
+
+    assert roots.remove(tmp_path, "invoice-api") == "/repos/invoice-api"
+    assert roots.load(tmp_path) == {"billing": "/repos/billing"}
+
+
+def test_remove_of_an_unrecorded_slug_changes_nothing(tmp_path):
+    """Verify removing a slug with no root neither rewrites nor creates the file."""
+    assert roots.remove(tmp_path, "old-service") is None
+    assert not roots.roots_path().exists()
+
+    roots.update(tmp_path, {"invoice-api": "/repos/invoice-api"})
+    before = roots.roots_path().stat().st_ino
+
+    assert roots.remove(tmp_path, "old-service") is None
+    assert roots.roots_path().stat().st_ino == before
+
+
+def test_remove_touches_only_its_own_vault(tmp_path):
+    """Verify removing a slug from one vault keeps the same slug in another."""
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    roots.update(first, {"invoice-api": "/repos/invoice-api"})
+    roots.update(second, {"invoice-api": "/scratch/invoice-api"})
+
+    roots.remove(first, "invoice-api")
+
+    assert roots.load(first) == {}
+    assert roots.load(second) == {"invoice-api": "/scratch/invoice-api"}
+
+
+def test_remove_of_the_last_slug_drops_the_vault_table(tmp_path):
+    """Verify a vault left with no roots leaves no empty table behind."""
+    roots.update(tmp_path, {"invoice-api": "/repos/invoice-api"})
+
+    roots.remove(tmp_path, "invoice-api")
+
+    assert roots.roots_path().read_text(encoding="utf-8").strip() == ""

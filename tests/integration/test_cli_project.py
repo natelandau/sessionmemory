@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -1045,3 +1046,109 @@ def test_an_unsaved_remote_warns_without_failing_the_command(vault, tmp_path):
     assert result.exit_code == 0
     assert json.loads(result.stdout)["slug"] == "local-first"
     assert "could not add remotes" in result.stderr
+
+
+def _registered_slug(repo: Path) -> str:
+    result = runner.invoke(app, ["project", "register", "--cwd", str(repo), "--json"])
+    assert result.exit_code == 0
+    return json.loads(result.stdout)["slug"]
+
+
+@pytest.fixture
+def outside(tmp_path, monkeypatch) -> Path:
+    """Run from a directory outside every checkout."""
+    path = tmp_path / "elsewhere"
+    path.mkdir()
+    monkeypatch.chdir(path)
+    return path
+
+
+def test_project_remove_with_yes_removes_the_project(vault, repo, outside):
+    """Verify `--yes` removes the registry entry and the folder, and reports both."""
+    slug = _registered_slug(repo)
+    folder = paths_lib.project_dir(vault, slug)
+    shutil.rmtree(repo)
+
+    result = runner.invoke(app, ["project", "remove", slug, "--yes", "--json"])
+
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["slug"] == slug
+    assert payload["folder"] == str(folder)
+    assert payload["root"] == str(repo)
+    assert set(payload["files"]) == {"learnings", "logs", "specs", "other"}
+    assert slug not in registry.load(vault)
+    assert not folder.exists()
+
+
+def test_project_remove_needs_yes_without_a_terminal(vault, repo, outside, monkeypatch):
+    """Verify a caller that cannot answer a prompt must pass `--yes`."""
+    slug = _registered_slug(repo)
+    monkeypatch.setattr(_common, "interactive", lambda: False)
+
+    result = runner.invoke(app, ["project", "remove", slug])
+
+    assert result.exit_code == 1
+    assert "--yes" in result.stderr
+    assert paths_lib.project_dir(vault, slug).is_dir()
+
+
+@pytest.mark.parametrize("agreed", [True, False])
+def test_project_remove_asks_at_a_terminal(vault, repo, outside, monkeypatch, agreed):
+    """Verify a person at a terminal decides, and a no removes nothing."""
+    slug = _registered_slug(repo)
+    shutil.rmtree(repo)
+    monkeypatch.setattr(_common, "interactive", lambda: True)
+    monkeypatch.setattr(_common, "confirm", lambda **_: agreed)
+
+    result = runner.invoke(app, ["project", "remove", slug])
+
+    assert result.exit_code == (0 if agreed else 1)
+    assert paths_lib.project_dir(vault, slug).exists() is not agreed
+    assert (slug in registry.load(vault)) is not agreed
+
+
+def test_project_remove_warns_when_the_checkout_remains(vault, repo, outside):
+    """Verify a checkout left on disk is named, since a session there registers it again."""
+    slug = _registered_slug(repo)
+
+    result = runner.invoke(app, ["project", "remove", slug, "--yes"])
+
+    assert result.exit_code == 0
+    assert str(repo) in result.stderr
+    assert "register" in result.stderr
+
+
+def test_project_remove_refuses_an_unknown_slug(vault, outside):
+    """Verify a slug the registry does not hold is refused by name."""
+    result = runner.invoke(app, ["project", "remove", "old-service", "--yes"])
+
+    assert result.exit_code == 1
+    assert "old-service" in result.stderr
+
+
+def test_project_remove_json_reports_a_missing_folder(vault, repo, outside):
+    """Verify a project with no vault folder reports `folder` as null."""
+    slug = _registered_slug(repo)
+    shutil.rmtree(paths_lib.project_dir(vault, slug))
+
+    result = runner.invoke(app, ["project", "remove", slug, "--yes", "--json"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["folder"] is None
+
+
+def test_project_remove_reports_a_failed_delete(vault, repo, outside, monkeypatch):
+    """Verify a folder that fails to delete exits 1 with a message, not a traceback."""
+    slug = _registered_slug(repo)
+
+    def fail(path: Path) -> None:
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(shutil, "rmtree", fail)
+
+    result = runner.invoke(app, ["project", "remove", slug, "--yes"])
+
+    assert result.exit_code == 1
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert str(paths_lib.project_dir(vault, slug)) in result.stderr

@@ -132,8 +132,9 @@ For an AI agent's help, paste the output of: sessionmemory --prompt
 If the repository moved and has a git remote, run any command in the new location. The
 command records the new root. For any other project, run
 `sessionmemory project register --slug old-service` in the new location. If the
-repository is gone for good, delete its entry from `_system/registry.toml`, and delete
-the project's folder under `projects/` when you want its pages gone too.
+repository is gone for good, remove the project and its folder with
+`sessionmemory project remove old-service`. See
+[`project remove`](cli.md#sessionmemory-project) for what it deletes.
 
 This machine records a root for a slug that the registry does not hold, for example
 after you deleted the project on another machine:

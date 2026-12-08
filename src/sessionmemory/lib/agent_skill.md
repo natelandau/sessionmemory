@@ -84,10 +84,17 @@ one table per vault path, mapping slug to checkout root.
   with no registry entry is left behind by a project that was unregistered.
 - A project whose checkout moved: a git repository with a remote needs nothing, since
   the first command run in it records the new root. Otherwise run
-  `sessionmemory project register --slug <slug> --cwd <dir>` in the new location. A
-  project that is gone for good: remove its table, and delete `projects/<slug>/`
-  only if the person also wants its pages gone. A slug is permanent once pages carry it.
-  Renaming one is manual work.
+  `sessionmemory project register --slug <slug> --cwd <dir>` in the new location.
+- A project that is gone for good: only when the person asks to remove it by name, run
+  `sessionmemory project remove <slug> --yes --json` from outside its checkouts and its
+  vault folder. It deletes the registry entry, this machine's root, and all of
+  `projects/<slug>/`. Git history keeps only committed files, and never `plans/`, so tell
+  the person their plans go for good. If it refuses because a checkout or git worktree
+  has entries linked into the vault, list them for the person, who replaces each link
+  with a real file. If it refuses
+  a folder it cannot delete, report the path. If it warns that the checkout still exists,
+  tell the person a session opened there registers it again.
+- A slug is permanent once pages carry it. Renaming one is manual work.
 
 ### Setting up a project on another machine
 
@@ -132,20 +139,21 @@ bullets under it are its detail. Finished work is deleted with its detail, never
 
 ## Commands for managing the vault
 
-| Command                                         | Use it to                                             |
-| ----------------------------------------------- | ----------------------------------------------------- |
-| `sessionmemory doctor --json`                   | Report everything off in the vault. Never edits.      |
-| `sessionmemory reindex --all --json`            | Bring every project's indexes up to date.             |
-| `sessionmemory reindex --cwd <dir> --json`      | Bring one project's indexes up to date.               |
-| `sessionmemory delete <file>...`                | Delete vault files and their index rows. Ask first.   |
-| `sessionmemory search "<words>" --cwd <dir>`    | Find learnings by meaning. Add `--logs` or `--specs`. |
-| `sessionmemory path --json --cwd <dir>`         | Print every vault path for one project.               |
-| `sessionmemory export --cwd <dir>`              | Write a project's learnings as a `.memoryfield.zip`.  |
-| `sessionmemory local status --json --cwd <dir>` | Compare a checkout's private files with the vault.    |
+| Command                                            | Use it to                                             |
+| -------------------------------------------------- | ----------------------------------------------------- |
+| `sessionmemory doctor --json`                      | Report everything off in the vault. Never edits.      |
+| `sessionmemory reindex --all --json`               | Bring every project's indexes up to date.             |
+| `sessionmemory reindex --cwd <dir> --json`         | Bring one project's indexes up to date.               |
+| `sessionmemory delete <file>...`                   | Delete vault files and their index rows. Ask first.   |
+| `sessionmemory project remove <slug> --yes --json` | Remove a retired project and its folder. Ask first.   |
+| `sessionmemory search "<words>" --cwd <dir>`       | Find learnings by meaning. Add `--logs` or `--specs`. |
+| `sessionmemory path --json --cwd <dir>`            | Print every vault path for one project.               |
+| `sessionmemory export --cwd <dir>`                 | Write a project's learnings as a `.memoryfield.zip`.  |
+| `sessionmemory local status --json --cwd <dir>`    | Compare a checkout's private files with the vault.    |
 
-Commands other than `doctor`, `delete`, and `reindex --all` act on one project, chosen by
-`--cwd`, a directory inside that project's checkout. Run `sessionmemory <command> --help`
-for every option.
+Commands other than `doctor`, `delete`, `project remove`, and `reindex --all` act on one
+project, chosen by `--cwd`, a directory inside that project's checkout. Run
+`sessionmemory <command> --help` for every option.
 
 `delete` has no confirmation prompt and no dry run, so the person's yes is the only check.
 
@@ -161,7 +169,7 @@ finding is a suggestion, and the command always exits 0.
 | `size`        | A learning is over 8192 bytes                           | Split it into two learnings, each with a title and summary.                |
 | `frontmatter` | Frontmatter cannot be parsed, or lacks title or summary | Correct the block. Write a missing title or summary from the body.         |
 | `datetime`    | A frontmatter date is unquoted                          | Quote the value.                                                           |
-| `project`     | This machine's root for a project no longer exists      | Ask whether it moved (see the registry section) or is gone (remove the entry). |
+| `project`     | This machine's root for a project no longer exists      | Ask: moved or gone? See the registry section.                              |
 | `project`     | `roots.toml` holds a root for a slug the registry lacks | Delete that line from this machine's `roots.toml`.                         |
 | `project`     | A checkout has a remote its registry entry lacks        | Run `sessionmemory project --cwd <root>`, which adds it.                   |
 | `project`     | A checkout has a remote another project lists           | Ask which project keeps it; remove it from the other (git or registry).    |

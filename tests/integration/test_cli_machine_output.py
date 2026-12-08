@@ -360,3 +360,21 @@ def test_agent_text_prints_bare_with_no_vault_configured(tmp_path, flag, expecte
     assert result.returncode == 0
     assert ESCAPE not in result.stdout
     assert result.stdout.decode() == f"{expected}\n"
+
+
+def test_project_remove_json_output_is_parseable_in_a_colored_shell(colored, tmp_path):
+    """Emit `project remove --json` parseable, even where color is forced."""
+    env, project = colored
+    slug = json.loads(_run(env, "project", "--cwd", str(project), "--json").stdout)["slug"]
+
+    result = subprocess.run(
+        [*CLI, "project", "remove", slug, "--yes", "--json"],
+        capture_output=True,
+        env=env,
+        cwd=tmp_path,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert ESCAPE not in result.stdout
+    assert json.loads(result.stdout)["slug"] == slug
