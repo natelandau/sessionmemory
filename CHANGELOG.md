@@ -1,3 +1,9 @@
+## v0.24.0 (2026-12-08)
+
+### Feat
+
+- **logs**: log only what git does not record (#41)
+
 ## v0.23.0 (2026-12-06)
 
 ### Feat
