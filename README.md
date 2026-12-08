@@ -9,11 +9,11 @@ out again from nothing. `sessionmemory` keeps what a project learned and hands i
 when the next session starts. Each project keeps its own memory, and no page is ever
 shared between projects.
 
-| Part                       | What it is                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------ |
-| The vault                  | Your knowledge as markdown pages, one folder per project                       |
-| The `sessionmemory` plugin | Claude Code hooks that feed a session at its start and record it at its end    |
-| The `sessionmemory` CLI    | Searches pages by meaning and creates them. Everything else is a file you edit |
+| Part                       | What it is                                                                                         |
+| -------------------------- | -------------------------------------------------------------------------------------------------- |
+| The vault                  | Your knowledge as markdown pages, one folder per project                                           |
+| The `sessionmemory` plugin | Claude Code hooks that feed a session at its start and record it at its end                        |
+| The `sessionmemory` CLI    | Searches pages by meaning and by exact words, and creates them. Everything else is a file you edit |
 
 The pages follow the memoryfield format by Cal Paterson, described in
 [his article](https://calpaterson.com/memoryfields.html) and defined in
@@ -148,8 +148,8 @@ records what was worth keeping.
 
 ## Search and write pages
 
-The CLI does two things. It finds pages by meaning, and it creates pages. Reading and
-editing a page is a job for your editor or your agent's own tools.
+The CLI does two things. It finds pages by meaning and by exact words, and it creates
+pages. Reading and editing a page is a job for your editor or your agent's own tools.
 
 ```bash
 sessionmemory search "stripe event delivered twice" --cwd .
@@ -162,9 +162,11 @@ sessionmemory search "stripe event delivered twice" --cwd .
 ```
 
 A result is a path, a title, and a summary. A paraphrase finds the page, because search
-ranks by meaning and not by words in common. A hit has to stand out from the rest of the
-project's pages, so a query that nothing answers returns no results rather than the
-nearest pages. Pass `--read` to print every hit in full.
+compares the meaning of the query with the meaning of each page. A query that names an
+exact identifier, such as the table name `webhook_events`, also finds a page that holds
+that name when few pages do. A hit has to stand out from the rest of the project's
+pages, so a query that nothing answers returns no results rather than the nearest pages.
+Pass `--read` to print every hit in full.
 
 Specs are searched the same way with `--specs`, which finds a design record by its title,
 summary, and headings:
@@ -207,17 +209,18 @@ backlog items:
 
 Durable memory for this project lives in a vault of markdown pages. Nothing below is
 loaded for you: the titles are what the vault holds, and each is one `sessionmemory search`
-away. The project's folder has `learnings/` and `logs/`, searched by meaning, beside
-`specs/`, `runbooks/`, `reference/`, and `backlog.md`, which are ordinary files you Read
-and Edit. `sessionmemory path <kind>` prints one path, where kind is project, learnings,
-logs, specs, runbooks, reference, or backlog; `sessionmemory path --json` prints them
-all for a script.
+away. The project's folder has `learnings/` and `logs/`, searched by meaning and by
+exact words, beside `specs/`, `runbooks/`, `reference/`, and `backlog.md`, which are
+ordinary files you Read and Edit. `sessionmemory path <kind>` prints one path, where kind
+is project, learnings, logs, specs, runbooks, reference, or backlog;
+`sessionmemory path --json` prints them all for a script.
 
   - Before assuming nothing was written down, search: `sessionmemory search "<words>"`
     prints each hit's path, title, and summary, and `--read` prints every hit's whole
     page in one call. Search with a few distinctive words, such as names, identifiers,
-    or error text, rather than a sentence. No hits means nothing is recorded, not that
-    the query needs loosening.
+    or error text, rather than a sentence: a query naming an exact identifier, flag,
+    file name, or error text also finds a page holding it when few pages do. No hits
+    means nothing is recorded, not that the query needs loosening.
   - Past sessions: `sessionmemory search "<words>" --logs`. Search them for why something
     was decided, a fix already tried, a change made outside the repository, or what an
     outside party did. For what code changed and when, use `git log`.

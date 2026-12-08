@@ -2035,3 +2035,475 @@ query = "LARDER_CHECKOUT_DEBUG"
 answers = []
 note = "No such variable; no page in the project names it."
 
+
+# set C, identifier cases that name one token in the body
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "learnings"
+form = "identifier"
+query = "handle_resize"
+answers = ["gridquill-s-diff-renderer-needs-frame-invalidate-after-a-terminal-resize.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "learnings"
+form = "identifier"
+query = "SQLITE_OPEN_READONLY"
+answers = ["a-second-cassette-instance-is-refused-through-cassette-pid-not-sqlite.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "logs"
+form = "identifier"
+query = "iTunSMPB"
+answers = ["2026-05-06-19-30.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "logs"
+form = "identifier"
+query = "art_hash"
+answers = ["2026-04-02-08-51.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "learnings"
+form = "identifier"
+query = "GPSDateStamp"
+answers = ["photoglean-writes-exif-gps-from-the-capture-fix-and-strips-every-other.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "learnings"
+form = "identifier"
+query = "committed_offset"
+answers = ["an-upload-session-expires-24-hours-after-it-is-created-and-the-app.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "logs"
+form = "identifier"
+query = "wal_autocheckpoint"
+answers = ["2026-01-12-09-30.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "logs"
+form = "identifier"
+query = "fieldnote-sync-now"
+answers = ["2026-06-11-09-00.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "learnings"
+form = "identifier"
+query = "csrfExempt"
+answers = ["every-post-needs-a-csrf-token-except-the-payment-webhook.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "learnings"
+form = "identifier"
+query = "chk_crt_01HQ7Z3K8V2M_7"
+answers = ["every-payment-intent-create-sends-the-idempotency-key-chk-cartid.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "logs"
+form = "identifier"
+query = "releaseHold"
+answers = ["2026-11-28-07-45.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "logs"
+form = "identifier"
+query = "data-header-state"
+answers = ["2026-04-14-08-50.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "learnings"
+form = "identifier"
+query = "dist_auto_connect"
+answers = ["cluster-tests-start-peer-nodes-with-the-peer-module-and-run-only-with.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "learnings"
+form = "identifier"
+query = "Parley.Config.Schema"
+answers = ["parley-toml-rejects-unknown-keys-at-boot-and-names-the-closest-known-key.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "logs"
+form = "identifier"
+query = "Parley.Gateway.Drainer"
+answers = ["2026-09-10-09-00.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "logs"
+form = "identifier"
+query = "bad_frame"
+answers = ["2026-01-09-09-15.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "learnings"
+form = "identifier"
+query = "RJCTL_TOKEN_FILE"
+answers = ["rjctl-enqueue-reads-the-payload-from-stdin-when-payload-is-a-dash.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "learnings"
+form = "identifier"
+query = "dowStar"
+answers = ["cron-day-of-month-and-day-of-week-combine-with-or-when-both-are.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "logs"
+form = "identifier"
+query = "admin.listen"
+answers = ["2026-05-14-10-00.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "logs"
+form = "identifier"
+query = "matchDay"
+answers = ["2026-02-12-09-30.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "learnings"
+form = "identifier"
+query = "0003_runs_guard.sql"
+answers = ["a-second-sluice-run-of-the-same-dag-exits-with-code-3-while-the-first.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "learnings"
+form = "identifier"
+query = "quarantined_at"
+answers = ["quarantined-rows-are-loaded-with-sluice-quarantine-replay-after-the.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "logs"
+form = "identifier"
+query = "lock_not_available"
+answers = ["2026-05-06-11-00.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "logs"
+form = "identifier"
+query = "20260121-0200"
+answers = ["2026-01-21-10-30.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "logs"
+form = "identifier"
+query = "audio.sample_rate_hz"
+answers = []
+note = "No such setting; no log in the project names it."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "logs"
+form = "identifier"
+query = "Parley.Presence.Tracker"
+answers = []
+note = "No such module; no log in the project names it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "logs"
+form = "identifier"
+query = "postgres.statement_timeout"
+answers = []
+note = "No such setting; no log in the project names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "logs"
+form = "identifier"
+query = "checkout.max_retries"
+answers = []
+note = "No such setting; no log in the project names it."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "logs"
+form = "identifier"
+query = "ingest.max_retries"
+answers = []
+note = "No such setting; no log in the project names it."
+
+# set C, more identifier cases that name one token in the body
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "logs"
+form = "identifier"
+query = "3fa9c0d1e2b47a65.jpg"
+answers = ["2026-04-02-08-51.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "logs"
+form = "identifier"
+query = "libdbus-1-dev"
+answers = ["2026-09-22-08-40.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "cassette-tui"
+field = "learnings"
+form = "identifier"
+query = "0002_playlists.sql"
+answers = ["store-migrations-are-checksummed-never-edit-one-that-has-shipped.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "logs"
+form = "identifier"
+query = "fieldnote-media-upload"
+answers = ["2026-06-11-09-00.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "logs"
+form = "identifier"
+query = "CANCEL_AND_REENQUEUE"
+answers = ["2026-06-11-09-00.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "learnings"
+form = "identifier"
+query = "MediaStore.ACTION_IMAGE_CAPTURE"
+answers = ["some-camera-apps-return-no-data-intent-so-photo-capture-always-passes-a.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "fieldnote-android"
+field = "learnings"
+form = "identifier"
+query = "BuildConfig.SERVER_URL"
+answers = ["sync-tests-run-against-fakesurveyserverrule-and-pfieldnote-fakeserver.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "logs"
+form = "identifier"
+query = "PSP_FAKE_DELAY_MS"
+answers = ["2026-03-05-09-10.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "logs"
+form = "identifier"
+query = "crt_01HQ9B4R2X7N"
+answers = ["2026-03-05-09-10.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "learnings"
+form = "identifier"
+query = "reconcile-intents"
+answers = ["a-payment-provider-timeout-is-an-unknown-result-so-checkout-polls.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "larder-shop"
+field = "learnings"
+form = "identifier"
+query = "Summer10"
+answers = ["discount-code-entry-is-case-insensitive-and-limited-to-10-tries-an-hour.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "logs"
+form = "identifier"
+query = "messages_2026_03"
+answers = ["2026-03-16-08-50.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "logs"
+form = "identifier"
+query = "permessage-deflate"
+answers = ["2026-01-09-09-15.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "learnings"
+form = "identifier"
+query = "PARLEY_NODE_ORDINAL"
+answers = ["two-clusters-writing-to-one-database-need-distinct-server-node-id.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "parley-chat"
+field = "learnings"
+form = "identifier"
+query = "parley_busy_dist_port_total"
+answers = ["set-zdbbl-32768-in-vm-args-because-the-default-1-mb-distribution-buffer.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "logs"
+form = "identifier"
+query = "relay_notify_reconnects_total"
+answers = ["2026-08-12-17-10.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "logs"
+form = "identifier"
+query = "ZONEINFO"
+answers = ["2026-02-24-14-15.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "learnings"
+form = "identifier"
+query = "relay_jobs_snoozed_total"
+answers = ["relayjobs-snooze-reschedules-without-using-an-attempt-up-to-retry-max.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "relay-jobs"
+field = "learnings"
+form = "identifier"
+query = "SIGHUP"
+answers = ["the-admin-api-token-file-must-be-mode-0600-or-rjsched-exits-at-start.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "logs"
+form = "identifier"
+query = "bf-0011"
+answers = ["2026-08-19-09-30.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "logs"
+form = "identifier"
+query = "20261008-0200"
+answers = ["2026-10-08-08-20.md"]
+note = "The token appears once, in the body of the answer. No other log in the project names it."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "learnings"
+form = "identifier"
+query = "SLUICE_ACTOR"
+answers = ["sluice-watermark-set-requires-reason-and-writes-an-audit-row.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."
+
+[[case]]
+set = "C"
+project = "sluice-etl"
+field = "learnings"
+form = "identifier"
+query = "stg.fact_orders_20260511_0200"
+answers = ["staging-tables-of-a-failed-run-are-kept-for-3-days-for-inspection.md"]
+note = "The token appears once, in the body of the answer. No other learning in the project names it."

@@ -567,7 +567,7 @@ macOS. It does not report `/Users/Shared` or `/home/linuxbrew`.
 
 ## Why every finding is a suggestion
 
-Semantic search never surfaces a page that does not match, so an imperfect page costs
+Search never surfaces a page that does not match, so an imperfect page costs
 nothing but the disk it sits on. Nothing here justifies failing a build, and a check that
 failed one would fail it forever.
 

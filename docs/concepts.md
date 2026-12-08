@@ -6,9 +6,9 @@ markdown alone can rebuild. This page describes what is in it.
 ## The vault is markdown
 
 Every durable thing this tool keeps is a markdown file you can read, edit, move, and
-delete with any editor. The CLI creates pages and searches them by meaning. It does no
-other work on your files, because an agent already reads, greps, and writes markdown
-well, and it cannot embed text.
+delete with any editor. The CLI creates pages and searches them by meaning and by exact
+words. It does no other work on your files, because an agent already reads, greps, and
+writes markdown well, and it cannot embed text.
 
 Make the vault a git repository. Git is what recovers a page you deleted, and the plugin
 commits the vault when a session starts and again when a session ends. If you use the

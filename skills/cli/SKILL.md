@@ -1,6 +1,6 @@
 ---
 name: cli
-description: Use when writing a spec, a plan, a runbook, a reference doc, or a learning that should outlive this session, or when looking for knowledge an earlier session in this repository recorded. Covers the project-memory vault CLI - searching this project's pages by meaning, creating a page, and finding where this project's files live.
+description: Use when writing a spec, a plan, a runbook, a reference doc, or a learning that should outlive this session, or when looking for knowledge an earlier session in this repository recorded. Covers the project-memory vault CLI - searching this project's pages by meaning and by exact words, creating a page, and finding where this project's files live.
 ---
 
 # Vault CLI
@@ -8,14 +8,14 @@ description: Use when writing a spec, a plan, a runbook, a reference doc, or a l
 This repository's durable memory lives in its own folder of a vault. The folder
 holds:
 
-- `learnings/`, a flat field of markdown pages, searched by meaning.
-- `logs/`, a field of past sessions git does not record, searched by meaning.
+- `learnings/`, a flat field of markdown pages, searched by meaning and by exact words.
+- `logs/`, a field of past sessions git does not record, searched the same way.
 - `specs/`, design records, indexed for `search --specs`, not a field.
 - `plans/`, `runbooks/`, and `reference/`, ordinary files.
 - `backlog.md`, the list of open work.
 
-The CLI does only what Read, Grep, and Write cannot: it searches pages by meaning,
-it creates pages, and it writes a backlog item in its full shape.
+The CLI does only what Read, Grep, and Write cannot: it searches pages by meaning
+and by exact words, it creates pages, and it writes a backlog item in its full shape.
 
 ## Resolve the CLI once
 
@@ -30,17 +30,18 @@ required.
 ## Search before you assume
 
 ```bash
-"$CLI" search "connection pooling"               # this project's learnings, by meaning
+"$CLI" search "connection pooling"               # this project's learnings
 "$CLI" search "connection pooling" --read        # every hit's whole page, in one call
 "$CLI" search "deploy failed migration" --logs   # past sessions
 "$CLI" search "retry policy" --specs             # design records in specs/
 "$CLI" search "retry policy" --specs --include-retired   # also superseded and abandoned specs
-"$CLI" search "ruff" --json                      # path, title, summary, distance per hit
+"$CLI" search "ruff" --json                      # path, title, summary, distance, matched_by per hit
 ```
 
 Search with a few distinctive words: names, identifiers, error text. Keywords separate
 the page that answers from its neighbors more clearly than a full sentence does, and
-a paraphrase of those words still matches.
+a paraphrase of those words still matches. A query naming an exact identifier, flag,
+file name, or error text also finds a page holding it when few pages do.
 
 Search the logs for why something was decided, a fix already tried, a change made
 outside the repository, or what an outside party did. For what code changed and when,

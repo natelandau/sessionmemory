@@ -131,17 +131,18 @@ GUIDANCE = """## Using this vault
 
 Durable memory for this project lives in a vault of markdown pages. Nothing below is
 loaded for you: the titles are what the vault holds, and each is one `{command} search`
-away. The project's folder has `learnings/` and `logs/`, searched by meaning, beside
-`specs/`, `runbooks/`, `reference/`, and `backlog.md`, which are ordinary files you Read
-and Edit. `{command} path <kind>` prints one path, where kind is project, learnings,
-logs, specs, runbooks, reference, or backlog; `{command} path --json` prints them
-all for a script.
+away. The project's folder has `learnings/` and `logs/`, searched by meaning and by
+exact words, beside `specs/`, `runbooks/`, `reference/`, and `backlog.md`, which are
+ordinary files you Read and Edit. `{command} path <kind>` prints one path, where kind
+is project, learnings, logs, specs, runbooks, reference, or backlog;
+`{command} path --json` prints them all for a script.
 
   - Before assuming nothing was written down, search: `{command} search "<words>"`
     prints each hit's path, title, and summary, and `--read` prints every hit's whole
     page in one call. Search with a few distinctive words, such as names, identifiers,
-    or error text, rather than a sentence. No hits means nothing is recorded, not that
-    the query needs loosening.
+    or error text, rather than a sentence: a query naming an exact identifier, flag,
+    file name, or error text also finds a page holding it when few pages do. No hits
+    means nothing is recorded, not that the query needs loosening.
   - Past sessions: `{command} search "<words>" --logs`. Search them for why something
     was decided, a fix already tried, a change made outside the repository, or what an
     outside party did. For what code changed and when, use `git log`.
