@@ -46,7 +46,7 @@ vault reports no findings, and so no paths.
   _system/registry.toml              registered projects: slug, git remotes, review date
   projects/<slug>/
     learnings/<name>.md              a field: one fact per page, searched by meaning
-    logs/<date>-<time>.md            a field: one page per past session
+    logs/<date>-<time>.md            a field: past sessions git does not record
     specs/<date>-<name>.md           one design record per feature, indexed for search
     plans/<date>-<name>.md           scratch, never committed
     runbooks/<name>.md               step-by-step procedures to follow by hand

@@ -69,10 +69,12 @@ README = f"""\
 One folder per project under `projects/`. Inside each:
 
 - `learnings/` is a field: flat markdown pages, embedded and searchable.
-- `logs/` is a second field, one page per session, searched on request.
-- `specs/`, `plans/`, `runbooks/`, `reference/`, and `backlog.md` are plain files, never
-  indexed. `plans/` is scratch and is never committed: `.gitignore` and the plugin's
-  commits both leave it out.
+- `logs/` is a second field, one page per session that left something git does not
+  record, searched on request.
+- `specs/` is indexed for `search --specs`, but is not a field.
+- `plans/`, `runbooks/`, `reference/`, and `backlog.md` are plain files, never indexed.
+  `plans/` is scratch and is never committed: `.gitignore` and the plugin's commits both
+  leave it out.
 - `backlog.md` is the list of open items for the project: every top-level bullet is an
   open item, under any heading or none, and the indented lines under it are its detail.
   A question for the user goes under `## decide`. A finished item is deleted with its

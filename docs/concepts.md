@@ -26,7 +26,7 @@ pulls and pushes the vault each session, as
     learnings/                       a field
       <slug>.md                      pages
       nomic-embed-text-v1.5.sqlite3  vector index (gitignored, derived)
-    logs/                            a second field, one page per session
+    logs/                            a second field, past sessions git does not record
       <date>-<time>.md
       nomic-embed-text-v1.5.sqlite3
     specs/<date>-<slug>.md           plain files, indexed for search --specs, not a field
@@ -282,13 +282,18 @@ paths. See [`sessionmemory local`](cli.md#sessionmemory-local) for the commands.
 
 ## Logs
 
-`logs/` is a second field holding one page per session. The end-of-session pass
-writes it, keyed on the session id, and it replaces the page's whole body on every call.
-The page is titled for the date and clock time the session began, and the filename is
+`logs/` is a second field. The end-of-session pass writes a page for a session that
+left something git does not record: a decision and its reason that no spec holds, a fix
+that was tried, a change made by hand outside the repository, or something an outside
+party did. A session that only changed code gets no log, because its commits and pull
+request record the work. A log has one `## Summary` section of short dated blocks.
+
+The pass writes the page keyed on the session id, and it replaces the page's whole body
+on every call. The page is titled for the date and clock time the session began, and the filename is
 dated for the day the title names, so a session that crosses midnight is filed under the
 day it started and two sessions on one day get two distinct names.
-A long session is swept more than once, so each sweep resends everything the last one
-wrote. The page's frontmatter names the transcript on disk as `transcript` and, when
+A long session is swept more than once, so each sweep resends the earlier summary
+blocks. The page's frontmatter names the transcript on disk as `transcript` and, when
 the session was reachable from claude.ai, its link as `session_url`, so a reader can
 go from a log to the conversation behind it.
 

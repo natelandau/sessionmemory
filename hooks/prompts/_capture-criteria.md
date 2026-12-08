@@ -69,7 +69,7 @@ leave it out: clutter is expensive to remove.
 
 The work this session did is not a learning. A bug you fixed is encoded by its
 test. A change you made, and why, is encoded by the commit message and the
-comment beside the code, and a page that restates either is a copy of the log.
+comment beside the code, and a page that restates either is a copy of the commit message.
 A learning is something that would still be true if the code this session
 touched were deleted. This session's commit may be where a trap was found,
 never what the page is about.
@@ -90,8 +90,8 @@ A negative finding is not a learning either. "X does not apply here" or "the
 forum was wrong about X" earns a page only when this session lost real time to
 X, or the code depends on X not applying.
 
-A session that built one feature usually yields no learning: the spec, the
-commits, and the log hold it. Write one only for a trap that cost this session
+A session that built one feature usually yields no learning: the spec and the
+commits hold it. Write one only for a trap that cost this session
 real time and will cost an unrelated session the same.
 
 A learning is one fact. Write that fact as one sentence with no "and", "but", or

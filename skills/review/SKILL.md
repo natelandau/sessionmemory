@@ -1,6 +1,6 @@
 ---
 name: review
-description: Curate this project's learnings - sharpen weak titles and summaries, retire stale, historical, or redundant pages, route a page that is really deferred work into backlog.md. Read-only reviewer subagents judge. This skill applies the changes.
+description: Curate this project's learnings - sharpen weak titles and summaries, retire stale, historical, or redundant pages, and route a page that is really deferred work into backlog.md. Read-only reviewer subagents judge. This skill applies the changes.
 disable-model-invocation: true
 ---
 
@@ -119,9 +119,10 @@ Apply every verdict. No delete and no edit needs a confidence gate.
 
 ## Step 6: report
 
-Write one short paragraph or a brief list. Report pages reviewed, titles and summaries sharpened, pages merged and deleted, backlog lines
-added, and each CLAUDE.md recommendation, stated as not applied. Then list every `DELETE` the reviewer
-returned with low confidence, each with its one-line reason, so a wrong one can be
+Write one short paragraph or a brief list. Report pages reviewed, titles and summaries
+sharpened, pages merged and deleted, backlog lines added, and each CLAUDE.md
+recommendation, stated as not applied. Then list every `DELETE` the reviewer returned
+with low confidence, each with its one-line reason, so a wrong one can be
 reverted from the vault's history.
 
 ## Step 7: record the review
