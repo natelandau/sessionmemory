@@ -1186,15 +1186,16 @@ dates it, and puts it under the heading for its kind. It creates the file with i
 `# Backlog` heading when there is none, and adds the kind heading at the end when the
 file lacks it.
 
-| Option     | What it does                                                                                                              |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `--kind`   | The heading the item goes under: `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `build`, `ci`, or `decide`. Required. |
-| `--size`   | Effort: `S`, `M`, or `L`. Required.                                                                                       |
-| `--title`  | The imperative description of the work, in the product's words. Required.                                                 |
-| `--topic`  | A topic tag, without the leading hash.                                                                                    |
-| `--detail` | Context written as indented lines under the item: why, where, what was tried.                                             |
-| `--cwd`    | Directory to resolve the project from.                                                                                    |
-| `--json`   | Emit JSON instead of prose.                                                                                               |
+| Option          | What it does                                                                                                              |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `--kind`        | The heading the item goes under: `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `build`, `ci`, or `decide`. Required. |
+| `--size`        | Effort: `S`, `M`, or `L`. Required.                                                                                       |
+| `--title`       | The imperative description of the work, in the product's words. Required.                                                 |
+| `--topic`       | A topic tag, without the leading hash.                                                                                    |
+| `--detail`      | Context written as indented lines under the item: why, where, what was tried.                                             |
+| `--detail-file` | Read the detail from a file, or from stdin for `-`. Cannot be combined with `--detail`.                                   |
+| `--cwd`         | Directory to resolve the project from.                                                                                    |
+| `--json`        | Emit JSON instead of prose.                                                                                               |
 
 `decide` is for a question the user has to answer before work can start, such as a choice
 between two designs. It goes under a `## decide` heading and counts as an open item like
@@ -1218,13 +1219,15 @@ start the work goes in `--detail`, with the files, the approach, and the reason 
 not obvious. The command writes each line of the text as a nested bullet under the
 item and wraps it at 88 columns. Blank lines are dropped, and a line that already starts
 with `- ` keeps its one marker. Indented lines are not counted as items, so the detail
-never changes the open count. Put the detail in single quotes when it holds a backtick or
-`$`, so the shell passes it through unchanged:
+never changes the open count. When the detail holds a backtick, `$`, or a quote, read it
+from stdin with `--detail-file -` and a quoted heredoc, so the shell passes it through
+unchanged:
 
 ```bash
 sessionmemory new backlog --kind fix --size S \
-  --title "Round tax per line, not per invoice" --topic tax \
-  --detail "Invoices with many cheap lines are off by a cent against the customer's ledger. Rounding happens once in totals.py; per-line rounding needs each line's tax stored." --cwd .
+  --title "Round tax per line, not per invoice" --topic tax --detail-file - --cwd . <<'EOF'
+Invoices with many cheap lines are off by a cent against the customer's ledger. Rounding happens once in totals.py; per-line rounding needs each line's tax stored.
+EOF
 ```
 
 ```
@@ -1654,11 +1657,12 @@ because a safety hook cannot resolve a path that a command substitution sets.
     `- [S] <imperative description> - <YYYY-MM-DD> [#topic]`. Add one with
     `sessionmemory new backlog --kind <kind> --size <S|M|L> --title "..." --topic <topic> --cwd .`,
     which writes that shape and creates the file or heading when missing. Keep the title
-    to one short sentence. Pass context (why, where, what was tried) with
-    `--detail "..."`, in single quotes when it holds a backtick or `$`. Write the item for
-    the user reading it weeks later, who knows the product but not the code and never saw
-    this session: name the change in the product's words, not this session's terms or the
-    code's names, and put files, approach, and any non-obvious reason in the detail.
+    to one short sentence. Pass context (why, where, what was tried) with `--detail "..."`,
+    or with `--detail-file -` and a `<<'EOF'` heredoc when it holds a backtick, `$`, or
+    quote. Write the item for the user reading it weeks later, who knows the product but
+    not the code and never saw this session: name the change in the product's words, not
+    this session's terms or the code's names, and put files, approach, and any non-obvious
+    reason in the detail.
     Questions for the user go under `## decide`. Two things are not backlog items: a
     manual check you cannot run, which you hand to the user in your reply, and a note to
     add to a spec, CLAUDE.md, a rules file, or other agent instructions. Edit a spec in

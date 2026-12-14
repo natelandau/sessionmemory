@@ -234,11 +234,12 @@ because a safety hook cannot resolve a path that a command substitution sets.
     `- [S] <imperative description> - <YYYY-MM-DD> [#topic]`. Add one with
     `sessionmemory new backlog --kind <kind> --size <S|M|L> --title "..." --topic <topic> --cwd .`,
     which writes that shape and creates the file or heading when missing. Keep the title
-    to one short sentence. Pass context (why, where, what was tried) with
-    `--detail "..."`, in single quotes when it holds a backtick or `$`. Write the item for
-    the user reading it weeks later, who knows the product but not the code and never saw
-    this session: name the change in the product's words, not this session's terms or the
-    code's names, and put files, approach, and any non-obvious reason in the detail.
+    to one short sentence. Pass context (why, where, what was tried) with `--detail "..."`,
+    or with `--detail-file -` and a `<<'EOF'` heredoc when it holds a backtick, `$`, or
+    quote. Write the item for the user reading it weeks later, who knows the product but
+    not the code and never saw this session: name the change in the product's words, not
+    this session's terms or the code's names, and put files, approach, and any non-obvious
+    reason in the detail.
     Questions for the user go under `## decide`. Two things are not backlog items: a
     manual check you cannot run, which you hand to the user in your reply, and a note to
     add to a spec, CLAUDE.md, a rules file, or other agent instructions. Edit a spec in

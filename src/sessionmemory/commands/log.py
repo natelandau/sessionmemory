@@ -14,7 +14,7 @@ from sessionmemory.commands._common import (
     fail,
     require_project,
     require_vault,
-    resolve_body,
+    resolve_text_option,
 )
 from sessionmemory.lib import field, log
 from sessionmemory.lib.config import now, today
@@ -61,7 +61,7 @@ def log_command(  # noqa: PLR0913
     title = os.environ.get(LOG_TITLE_ENV, "").strip() or title.strip()
     if not title:
         fail("a log needs --title")
-    body = resolve_body(body, body_file)
+    body = resolve_text_option(body, body_file, option="--body")
     vault = require_vault()
     slug = require_project(vault, cwd)
     try:

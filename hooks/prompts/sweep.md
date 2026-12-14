@@ -108,7 +108,9 @@ line, the date, and the heading, and creates the file when it is missing:
 ```
 {{vault_cli}} new backlog --kind <kind> --size <S|M|L> \
   --title "<imperative description>" --topic <topic> \
-  --detail "<why, where, and what was tried>" --cwd {{repo}}
+  --detail-file - --cwd {{repo}} <<'EOF'
+<why, where, and what was tried>
+EOF
 ```
 
 Two things are not deferred work and never become an item: a manual check left
@@ -116,11 +118,11 @@ for the user to run, and a note to add to a spec, CLAUDE.md, a rules file, or ot
 agent instructions. A decision no spec records goes in the session log (job 4), and
 a fact worth keeping is a learning (job 1).
 
-Keep the title to one short sentence. `--detail` is optional; use it for the
-context a later session needs to start the work without this transcript, such as
-the file involved, the reason, or an approach already ruled out. The CLI writes it
-as nested bullets under the item. Single-quote the detail when it holds a backtick
-or `$`, so the shell passes it through unexpanded.
+Keep the title to one short sentence. The detail is optional; drop `--detail-file -`
+and the heredoc when there is none. Use it for the context a later session needs to
+start the work without this transcript, such as the file involved, the reason, or an
+approach already ruled out. The CLI writes it as nested bullets under the item. The
+quoted heredoc passes backticks, `$`, and quotes through unchanged.
 
 Write each item for the user reading it weeks or months from now. That reader
 knows the product but not the code, and never saw this session. An item fails that

@@ -452,6 +452,21 @@ def test_new_backlog_writes_detail_under_the_line_and_prints_path_last(workspace
     assert text.endswith("\n".join(written) + "\n")
 
 
+def test_new_backlog_reads_detail_from_stdin_unchanged(workspace):
+    """Verify --detail-file - takes the detail from stdin, so shell characters reach the item as typed."""
+    vault, _ = workspace
+
+    result = runner.invoke(
+        app,
+        ["new", "backlog", "--kind", "feat", "--size", "S", "--title", "t", "--detail-file", "-"],
+        input="the sweep's `prompt` reads $VAULT\n",
+    )
+
+    assert result.exit_code == 0, result.output
+    text = (vault / "projects" / "demo" / "backlog.md").read_text(encoding="utf-8")
+    assert text.endswith(f"- [S] t - {today()}\n  - the sweep's `prompt` reads $VAULT\n")
+
+
 def test_new_backlog_json_stays_parseable_when_it_warns(workspace):
     """Verify warnings go to stderr so the --json payload on stdout still parses."""
     assert _new_backlog("--topic", "web").exit_code == 0

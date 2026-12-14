@@ -98,38 +98,39 @@ def build_embedder() -> Embedder:
 STDIN_SENTINEL = "-"
 
 
-def resolve_body(body: str, body_file: Path | None) -> str:
-    """Return a note's markdown body, read from a file or stdin when one was named.
+def resolve_text_option(value: str, text_file: Path | None, *, option: str) -> str:
+    """Return an option's text, read from its `-file` companion or stdin when one was named.
 
-    Shell-quoting a document of any real length into `--body` is impractical, so without
-    this a caller creates the note empty and then writes the file itself, which is the
-    one habit every skill in this project tells a caller not to form.
+    Shell-quoting text of any real length, or text holding a backtick, `$`, or an
+    apostrophe, into an inline option is impractical. Reading it from a file or a quoted
+    heredoc passes it through unchanged.
 
     Args:
-        body (str): The `--body` value.
-        body_file (Path | None): The `--body-file` value, where `-` means stdin.
+        value (str): The inline option's value, such as `--body`.
+        text_file (Path | None): The companion `-file` option's value, where `-` means stdin.
+        option (str): The inline option's name, such as `--body`, for error messages.
 
     Returns:
-        str: The body to write.
+        str: The text to write.
 
     Raises:
         Exit: When both options carry a value, or the named file cannot be read.
     """
-    if body_file is None:
-        return body
+    if text_file is None:
+        return value
 
-    if body:
-        fail("--body and --body-file are mutually exclusive", ["pass one or the other"])
+    if value:
+        fail(f"{option} and {option}-file are mutually exclusive", ["pass one or the other"])
 
-    if str(body_file) == STDIN_SENTINEL:
+    if str(text_file) == STDIN_SENTINEL:
         return sys.stdin.read()
 
     try:
-        return body_file.read_text(encoding="utf-8")
+        return text_file.read_text(encoding="utf-8")
     except OSError as error:
-        fail(f"cannot read {body_file}: {error.strerror or error}")
+        fail(f"cannot read {text_file}: {error.strerror or error}")
     except UnicodeDecodeError:
-        fail(f"{body_file} is not valid UTF-8 text")
+        fail(f"{text_file} is not valid UTF-8 text")
 
 
 def emit_value(text: str) -> None:
