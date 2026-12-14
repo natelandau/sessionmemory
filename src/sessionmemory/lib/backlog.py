@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import textwrap
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -202,6 +203,23 @@ def is_item(line: str) -> bool:
     return bool(line.removeprefix("- ").removeprefix("[ ]").strip())
 
 
+def topic_counts(path: Path) -> dict[str, int]:
+    """Count the items under each `[#topic]` tag, so a session can filter the backlog by topic.
+
+    Args:
+        path (Path): The project's `backlog.md`.
+
+    Returns:
+        dict[str, int]: Each tag without its hash and the number of item lines carrying
+            it, most used first and ties by name, empty when the file is missing.
+    """
+    if not path.is_file():
+        return {}
+    lines = path.read_text(encoding="utf-8").splitlines()
+    counts = Counter(tag for line in lines if is_item(line) for tag in _TOPIC_TAG.findall(line))
+    return dict(sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])))
+
+
 def topics(path: Path) -> list[str]:
     """Return the sorted distinct `[#topic]` tags on the item lines of a backlog.
 
@@ -211,10 +229,7 @@ def topics(path: Path) -> list[str]:
     Returns:
         list[str]: The tags without their hash, empty when the file is missing.
     """
-    if not path.is_file():
-        return []
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return sorted({tag for line in lines if is_item(line) for tag in _TOPIC_TAG.findall(line)})
+    return sorted(topic_counts(path))
 
 
 def _insert(lines: list[str], kind: str, block: list[str]) -> list[str]:

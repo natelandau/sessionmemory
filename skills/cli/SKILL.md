@@ -164,6 +164,11 @@ of the text. Put the detail in single quotes when it holds a backtick or `$`, or
 the shell runs or expands it. Indented lines are never counted as items. The command warns when a topic is new, a title is too
 long for one line, or the detail is long enough to belong in a spec.
 
+Two things are not backlog items. A manual check you cannot run is a step for the
+user: name it in your reply. A note to add to a spec, CLAUDE.md, a rules file, or
+other agent instructions is not deferred work: edit a spec in the session that
+settles the point, and a fact worth keeping is captured as a learning at session end.
+
 Delete a finished item from `backlog.md` directly, together with its indented
 detail lines. Delete an item that will never be done the same way. The line has no
 checkbox to tick. Git history is the record of what was finished.

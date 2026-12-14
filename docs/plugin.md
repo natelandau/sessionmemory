@@ -374,15 +374,17 @@ is recorded as nothing at all. Then it does four jobs, in order:
    commit message still counts as unrecorded, since sessions rarely read old commit
    messages. A decision the session made, and the
    alternatives it rejected, stay in the commit that made them. A fact every session
-   needs belongs in the project's `CLAUDE.md`, and the pass records it as a `docs`
-   backlog line rather than a page. A fact already recorded is refined in place, never
-   written a second time.
+   needs is still written as a page, and the learnings review recommends moving it into
+   the project's `CLAUDE.md`. A fact already recorded is refined in place, never written
+   a second time.
 2. **Deferred work.** Concrete work that was decided and not done becomes one item in
    `backlog.md`, written through `sessionmemory new backlog`, with the context a later
    session needs as indented detail. The pass writes each item for a reader who knows the
    product but not the code: the title says what changes in the product's words, and the
-   detail holds the files, the approach, and the reason when it is not obvious. Work the
-   transcript shows was finished has its item deleted.
+   detail holds the files, the approach, and the reason when it is not obvious. A manual
+   check left for the user and a note to add to a spec, `CLAUDE.md`, or other agent
+   instructions never become items. Work the transcript shows was finished has its item
+   deleted.
 3. **Specs.** For a spec in `specs/` that the session worked on, the pass keeps three
    frontmatter keys current: `status: shipped` when the work merged, `status: superseded`
    with `superseded_by` when a newer spec replaced it, and a one-sentence `summary` for a

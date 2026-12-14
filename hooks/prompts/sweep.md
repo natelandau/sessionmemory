@@ -111,6 +111,11 @@ line, the date, and the heading, and creates the file when it is missing:
   --detail "<why, where, and what was tried>" --cwd {{repo}}
 ```
 
+Two things are not deferred work and never become an item: a manual check left
+for the user to run, and a note to add to a spec, CLAUDE.md, a rules file, or other
+agent instructions. A decision no spec records goes in the session log (job 4), and
+a fact worth keeping is a learning (job 1).
+
 Keep the title to one short sentence. `--detail` is optional; use it for the
 context a later session needs to start the work without this transcript, such as
 the file involved, the reason, or an approach already ruled out. The CLI writes it

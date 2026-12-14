@@ -221,19 +221,22 @@ def test_add_item_writes_a_decide_item_under_its_heading(tmp_path):
     assert "## decide\n\n- [S] which cache? - 2026-10-13\n" in path.read_text(encoding="utf-8")
 
 
-def test_topics_lists_each_tag_in_use_once(tmp_path):
-    """Verify topics reads every [#tag] on item lines, sorted and distinct."""
+def test_topics_lists_and_counts_each_tag_on_item_lines(tmp_path):
+    """Verify topics reads every [#tag] on item lines, sorted and distinct, and topic_counts orders them by use."""
     path = tmp_path / "backlog.md"
     path.write_text(
-        "## feat\n\n- [S] a - 2026-01-01 [#web]\n- b [#api]\n- [M] c [#web]\n  - d [#ignored]\n",
+        "## feat\n\n- [S] a - 2026-01-01 [#web]\n- b [#api]\n- [M] c [#web]\n  - d [#ignored]\n"
+        "- e [#ci]\n",
         encoding="utf-8",
     )
-    assert backlog.topics(path) == ["api", "web"]
+    assert backlog.topics(path) == ["api", "ci", "web"]
+    assert list(backlog.topic_counts(path).items()) == [("web", 2), ("api", 1), ("ci", 1)]
 
 
 def test_topics_is_empty_without_a_file(tmp_path):
     """Verify a missing backlog has no topics."""
     assert backlog.topics(tmp_path / "backlog.md") == []
+    assert backlog.topic_counts(tmp_path / "backlog.md") == {}
 
 
 @pytest.mark.parametrize("topic", ["[b", "x]", "[bold]x"])

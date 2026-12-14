@@ -35,8 +35,10 @@ pruned, so it holds work that has since been done or abandoned.
 - **CLOSE** - the work is done. Cite the commit, file, test, or code that
   implements it. (the caller deletes the line)
 - **REMOVE** - no longer relevant: the feature was dropped, the approach was
-  abandoned or superseded, or it no longer makes sense against the current design.
-  Cite why. (the caller deletes the line)
+  abandoned or superseded, it no longer makes sense against the current design, or
+  it is not deferred work: a manual check for the user to run, or a note to add to
+  a spec, CLAUDE.md, a rules file, or other agent instructions. Cite why. (the
+  caller deletes the line)
 - **AMEND** - still valid, but the line has drifted or is unclear: it references
   renamed or moved things, it sits under the wrong `## <kind>` heading, a size that is
   present is clearly off, the description or its detail is stale, or it fails the

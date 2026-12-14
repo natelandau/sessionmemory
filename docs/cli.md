@@ -1647,8 +1647,10 @@ because a safety hook cannot resolve a path that a command substitution sets.
     fix already tried, a change made outside the repository, or what an outside party
     did. For what code changed and when, use `git log`.
   - Open work: `backlog.md`. Every top-level bullet is an open item, and the indented
-    lines under it are its detail. Items sit under a `## <kind>` heading (feat, fix,
-    refactor, perf, docs, test, build, ci, decide), sized S, M, or L, in the shape
+    lines under it are its detail. The count below lists items by topic; read only the
+    lines you need, such as `grep -n '#<topic>]' <backlog path>`, not the whole file.
+    Items sit under a `## <kind>` heading (feat, fix, refactor, perf, docs, test, build,
+    ci, decide), sized S, M, or L, in the shape
     `- [S] <imperative description> - <YYYY-MM-DD> [#topic]`. Add one with
     `sessionmemory new backlog --kind <kind> --size <S|M|L> --title "..." --topic <topic> --cwd .`,
     which writes that shape and creates the file or heading when missing. Keep the title
@@ -1657,9 +1659,13 @@ because a safety hook cannot resolve a path that a command substitution sets.
     the user reading it weeks later, who knows the product but not the code and never saw
     this session: name the change in the product's words, not this session's terms or the
     code's names, and put files, approach, and any non-obvious reason in the detail.
-    Questions for the user go under `## decide`. Delete a finished item with its detail,
-    and one that will never be done; never tick or annotate it. Git history records what
-    was finished.
+    Questions for the user go under `## decide`. Two things are not backlog items: a
+    manual check you cannot run, which you hand to the user in your reply, and a note to
+    add to a spec, CLAUDE.md, a rules file, or other agent instructions. Edit a spec in
+    the session that settles the point; a fact worth keeping is captured as a learning
+    at session end. Delete a finished item with its
+    detail, and one that will never be done; never tick or annotate it. Git history
+    records what was finished.
   - Specs: `specs/` holds one design record per feature, named `<date>-<topic>.md` and
     kept after the work ships. Before designing or changing a feature, search them so a
     settled decision is not reopened: `sessionmemory search "<words>" --specs` matches each
@@ -1705,7 +1711,7 @@ because a safety hook cannot resolve a path that a command substitution sets.
 
 ## Open work
 
-  4 open backlog items
+  4 open backlog items, by topic: #webhooks 2, #billing 1, #invoices 1
   3 specs in specs/
 ```
 
@@ -1724,9 +1730,10 @@ than 30 days ago, gets one more line under its titles:
   Learnings last reviewed: never. At a natural stopping point, suggest /sessionmemory:review to the user.
 ```
 
-`--json` emits the same content as nine keys: `guidance`, `project`, `titles`,
-`open_backlog`, `specs`, `reference`, `runbooks`, `reviewed`, and `review_due`.
-`open_backlog` and `specs` are counts, `reference` and `runbooks` are lists of filenames,
+`--json` emits the same content as ten keys: `guidance`, `project`, `titles`,
+`open_backlog`, `backlog_topics`, `specs`, `reference`, `runbooks`, `reviewed`, and
+`review_due`. `open_backlog` and `specs` are counts, `backlog_topics` maps each topic tag
+to its number of open items, most used first, `reference` and `runbooks` are lists of filenames,
 `reviewed` is the date of the last review or an empty string when never reviewed, and
 `review_due` says whether the review line above is shown.
 
