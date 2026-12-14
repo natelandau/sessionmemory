@@ -1,3 +1,11 @@
+## v0.27.0 (2026-12-14)
+
+### Feat
+
+- **backlog**: read an item's detail from a file or stdin (#46)
+- **backlog**: show topic counts and limit what agents add (#45)
+- **guidance**: revise the session-start vault guidance (#44)
+
 ## v0.26.0 (2026-12-08)
 
 ### Feat
