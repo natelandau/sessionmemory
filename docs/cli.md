@@ -1628,67 +1628,68 @@ sessionmemory inject --cwd ~/repos/invoice-api
 ## Using this vault
 
 Durable memory for this project lives in a vault of markdown pages. Nothing below is
-loaded for you: the titles are what the vault holds, and each is one `sessionmemory search`
-away. The project's folder has `learnings/` and `logs/`, searched by meaning and by
-exact words, beside `specs/`, `runbooks/`, `reference/`, and `backlog.md`, which are
-ordinary files you Read and Edit. `sessionmemory path <kind>` prints one path, where kind
-is project, learnings, logs, specs, runbooks, reference, or backlog;
-`sessionmemory path --json` prints them all for a script.
+loaded for you: the titles show what the vault holds, each one `sessionmemory search` away.
+The project's folder holds `learnings/` and `logs/`, searched by meaning and by exact
+words, beside `specs/`, `runbooks/`, `reference/`, and `backlog.md`, ordinary files
+you Read and Edit. `sessionmemory path <kind>` prints one path, where kind is project, learnings,
+logs, specs, runbooks, reference, or backlog; `sessionmemory path --json` prints them all for a
+script. Edit those files with the Edit tool, or with the literal
+path `sessionmemory path <kind>` printed. A command such as
+`B="$(sessionmemory path backlog)"; sed -i ... "$B"` is blocked on a protected branch,
+because a safety hook cannot resolve a path that a command substitution sets.
 
   - Before assuming nothing was written down, search: `sessionmemory search "<words>"`
-    prints each hit's path, title, and summary, and `--read` prints every hit's whole
-    page in one call. Search with a few distinctive words, such as names, identifiers,
-    or error text, rather than a sentence: a query naming an exact identifier, flag,
-    file name, or error text also finds a page holding it when few pages do. No hits
-    means nothing is recorded, not that the query needs loosening.
-  - Past sessions: `sessionmemory search "<words>" --logs`. Search them for why something
-    was decided, a fix already tried, a change made outside the repository, or what an
-    outside party did. For what code changed and when, use `git log`.
-  - Open work: read `backlog.md`. Any top-level bullet is an open item, and the
-    indented lines under it are its detail. Under a
-    `## <kind>` heading (feat, fix, refactor, perf, docs, test, build, ci, decide), the
-    full shape is sized S, M, or L: `- [S] <imperative description> - <YYYY-MM-DD> [#topic]`.
-    Add one with
+    prints each hit's path, title, and summary; `--read` adds every hit's whole page.
+    Query with a few distinctive words (names, identifiers, flags, file names, error
+    text), not a sentence: an exact identifier also finds a page holding it when few
+    pages do. No hits means nothing is recorded; do not loosen the query.
+  - Past sessions: `sessionmemory search "<words>" --logs`, for why something was decided, a
+    fix already tried, a change made outside the repository, or what an outside party
+    did. For what code changed and when, use `git log`.
+  - Open work: `backlog.md`. Every top-level bullet is an open item, and the indented
+    lines under it are its detail. Items sit under a `## <kind>` heading (feat, fix,
+    refactor, perf, docs, test, build, ci, decide), sized S, M, or L, in the shape
+    `- [S] <imperative description> - <YYYY-MM-DD> [#topic]`. Add one with
     `sessionmemory new backlog --kind <kind> --size <S|M|L> --title "..." --topic <topic> --cwd .`,
-    which writes that shape and creates the file or heading when missing. Keep the
-    title to one short sentence and pass context (why, where, what was tried) with
-    `--detail "..."`, in single quotes when it holds a backtick or `$`. Write the item
-    for the user reading it weeks later, who knows the product but not the code and
-    never saw this session: say what changes in the product's words, not this
-    session's terms or the code's names, and put files and approach in the detail,
-    with the reason when it is not obvious. Questions for
-    the user to answer go under `## decide`. Delete a finished item with its detail,
-    and one that will never be done, directly; never tick or annotate it. Git history is the record of what was finished.
-  - Specs: `specs/` holds one design record per feature, named `<date>-<topic>.md`
-    and kept after the work ships. Before designing or changing a feature, search
-    them so a decision already made is not made again: `sessionmemory search "<words>" --specs`.
-    A search matches a spec's whole text; listing the directory works too.
-    `sessionmemory new spec --title "..." --cwd .`
-    creates one and prints its path. Open every spec with a short paragraph directly
-    under the `# ` title saying what it is for. A search shows the frontmatter
-    `summary`, else a goal or purpose section's first paragraph, else that opening one.
-    A spec carries a `status`: `draft`, `shipped`, `superseded`, or `abandoned`. Set
-    `status: shipped` when its work ships; a spec with no frontmatter block gets one
-    holding only `status`. Replace one with
+    which writes that shape and creates the file or heading when missing. Keep the title
+    to one short sentence. Pass context (why, where, what was tried) with
+    `--detail "..."`, in single quotes when it holds a backtick or `$`. Write the item for
+    the user reading it weeks later, who knows the product but not the code and never saw
+    this session: name the change in the product's words, not this session's terms or the
+    code's names, and put files, approach, and any non-obvious reason in the detail.
+    Questions for the user go under `## decide`. Delete a finished item with its detail,
+    and one that will never be done; never tick or annotate it. Git history records what
+    was finished.
+  - Specs: `specs/` holds one design record per feature, named `<date>-<topic>.md` and
+    kept after the work ships. Before designing or changing a feature, search them so a
+    settled decision is not reopened: `sessionmemory search "<words>" --specs` matches each
+    spec's whole text, and `--include-retired` adds superseded and abandoned specs.
+    `sessionmemory new spec --title "..." --cwd .` creates one and prints its path. Open every
+    spec with a short paragraph directly under the `# ` title saying what it is for. A
+    search shows the frontmatter `summary`, else a goal or purpose section's first
+    paragraph, else that opening one. Every spec carries a `status`: `draft`, `shipped`,
+    `superseded`, or `abandoned`. Set `status: shipped` when its work ships; a spec with
+    no frontmatter block gets one holding only `status`. Replace a spec with
     `sessionmemory new spec --title "..." --supersedes <old filename> --cwd .`, which marks
-    the old spec superseded.
+    the old one superseded.
   - Runbooks: `runbooks/` holds step-by-step procedures to follow by hand, such as
-    configuring a service, rotating a credential, or recovering from an outage.
-    Whenever you write one, create it with `sessionmemory new runbook --title "..." --cwd .`,
-    which prints its path, never in another folder or the repository.
-  - Reference: `reference/` holds this project's private docs, such as hosting
-    settings, where each credential lives, or a data dictionary, kept out of its
-    repository. Any it holds are listed below; before working in an area, read the one
-    whose name matches. Keep a doc current by editing it in place. Create one with
+    configuring a service, rotating a credential, or recovering from an outage. Create
+    every one with `sessionmemory new runbook --title "..." --cwd .`, which prints its path;
+    never write one in another folder or the repository.
+  - Reference: `reference/` holds this project's private docs, kept out of its
+    repository, such as hosting settings, where each credential lives, or a data
+    dictionary. Any it holds are listed below; before working in an area, read the one
+    whose name matches. Edit a doc in place to keep it current. Create one with
     `sessionmemory new reference --title "..." --cwd .`, which prints its path. Public
     documentation stays in the repository.
-  - The hooks commit the vault. Do not commit it, and do not tell the user vault
-    changes are left uncommitted.
+  - The hooks commit the vault. Never commit it, and never tell the user vault changes
+    are left uncommitted.
   - Learnings are captured at session end, not by you mid-session. When the user asks
-    you to remember something about this project, or to keep a learning now, never
-    use your own memory files: `sessionmemory new learning --title "..." --summary "..." --cwd .`
-    creates the page and prints the path to write prose into. Title and summary state
-    the fact, not the topic. Keep a learning under 8KB; more detail is another learning.
+    you to remember something about this project, or to keep a learning now, run
+    `sessionmemory new learning --title "..." --summary "..." --cwd .`, never your own memory
+    files; it creates the page and prints the path to write prose into. Title and
+    summary state the fact, not the topic. Keep a learning under 8KB; put more detail in
+    another learning.
 
 ## What this project knows
 
