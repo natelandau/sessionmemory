@@ -64,10 +64,11 @@ place:
    committed `CLAUDE.md`, serve the next agent better than a page they have to
    search for? A fact every session needs, about how the repository is laid out,
    built, run, or released, belongs in `CLAUDE.md`. A fact only true beside one
-   function belongs in a comment there. The sweep answers this gate by writing no
-   page. You answer it through `claude_md_candidate`, below, and never through the
-   verdict: the page cannot go on placement grounds until the fact has its new
-   home, and you cannot confirm that it does.
+   function belongs in a comment there. The sweep cannot edit the repository, so
+   it writes a fact every session needs as a page. You answer this gate through
+   `claude_md_candidate`, below, and never through the verdict: the page cannot
+   go on placement grounds until the fact has its new home, and you cannot
+   confirm that it does.
 
 ## The value test
 

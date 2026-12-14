@@ -52,20 +52,15 @@ leave it out: clutter is expensive to remove.
    and 2 and the value test. A candidate that failed any of them is dropped,
    never moved to `backlog.md` instead.
 
-   A page is the default home. A fact belongs in the project's committed
-   `CLAUDE.md` only when it changes what EVERY session does, whatever area it
-   works in: how the repository is laid out, built, run, tested, or released.
-   A fact that matters only while working in one area is a page, even when
-   `CLAUDE.md` would be easier to find. Before routing a fact there, read the
+   A page is the home of every candidate that reaches this gate, including a
+   fact that changes what EVERY session does: how the repository is laid out,
+   built, run, tested, or released. You cannot write to the repository, so such
+   a fact is a page too, and the learnings review recommends moving it into
+   `CLAUDE.md`. Never record it as a backlog item. Before writing it, read the
    repository's `CLAUDE.md`; if it already says the fact, or something close
-   enough that an agent would follow it, drop the candidate.
-
-   You cannot write to the repository, so record a `CLAUDE.md` fact as one
-   `docs` item in `backlog.md` naming the line to add, and write no page. Add
-   at most one such item per sweep; when several qualify, keep the one whose
-   absence costs the most. A fact that is true only beside one function is
-   neither a page nor a backlog item: drop it, since whoever changes that code
-   reads the code.
+   enough that an agent would follow it, drop the candidate. A fact that is true
+   only beside one function is neither a page nor a backlog item: drop it, since
+   whoever changes that code reads the code.
 
 The work this session did is not a learning. A bug you fixed is encoded by its
 test. A change you made, and why, is encoded by the commit message and the
@@ -112,8 +107,6 @@ rejected. Every part of that fails:
   running a release opens, and the config's own header comment says why it is
   at the root. Gate 2 fails on a read of the repository.
 - The rejected move is a decision this session made. The commit holds it.
-- Having failed gate 2, it never reaches gate 3, so it is not a `CLAUDE.md`
-  backlog item either.
 
 The right output for that session is no page and no backlog item.
 
@@ -137,7 +130,8 @@ shared scope; every project keeps its own copy of what it needs.
 - A **learning**: a trap, constraint, preference, or design intent a future
   session in this repository would otherwise get wrong. One page per fact.
 - **Deferred work**: something concrete that was decided but not done. One line
-  in `backlog.md`. A `CLAUDE.md` line is deferred work only through gate 3.
+  in `backlog.md`. A note to add to a spec, `CLAUDE.md`, or other agent
+  instructions is never deferred work.
 
 If a candidate is only true about the specific lines you changed, it belongs in
 neither. Drop it.

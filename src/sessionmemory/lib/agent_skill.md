@@ -136,6 +136,8 @@ or no status, which means current. A superseded spec names its replacement with
 
 `backlog.md` has no checkboxes. Every top-level bullet is an open item, and indented
 bullets under it are its detail. Finished work is deleted with its detail, never ticked.
+A manual check for the user to run and a note to add to a spec, CLAUDE.md, or other
+agent instructions are not backlog items.
 
 ## Commands for managing the vault
 

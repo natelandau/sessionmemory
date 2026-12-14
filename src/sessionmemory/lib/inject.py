@@ -8,6 +8,7 @@ and must stay small. Bodies never enter an injection.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
@@ -33,6 +34,7 @@ class Injection:
     runbooks: tuple[str, ...] = ()
     reviewed: str = ""
     review_due: bool = False
+    backlog_topics: dict[str, int] = dataclass_field(default_factory=dict)
 
 
 def _sort_key(title: str) -> str:
@@ -117,6 +119,7 @@ def build(
         project=slug,
         titles=titles,
         open_backlog=_open_backlog(paths.backlog_path(vault, slug)),
+        backlog_topics=backlog.topic_counts(paths.backlog_path(vault, slug)),
         specs=_spec_count(paths.specs_dir(vault, slug)),
         reference=_listed_docs(paths.reference_dir(vault, slug)),
         runbooks=_listed_docs(paths.runbooks_dir(vault, slug)),
@@ -149,8 +152,10 @@ because a safety hook cannot resolve a path that a command substitution sets.
     fix already tried, a change made outside the repository, or what an outside party
     did. For what code changed and when, use `git log`.
   - Open work: `backlog.md`. Every top-level bullet is an open item, and the indented
-    lines under it are its detail. Items sit under a `## <kind>` heading (feat, fix,
-    refactor, perf, docs, test, build, ci, decide), sized S, M, or L, in the shape
+    lines under it are its detail. The count below lists items by topic; read only the
+    lines you need, such as `grep -n '#<topic>]' <backlog path>`, not the whole file.
+    Items sit under a `## <kind>` heading (feat, fix, refactor, perf, docs, test, build,
+    ci, decide), sized S, M, or L, in the shape
     `- [S] <imperative description> - <YYYY-MM-DD> [#topic]`. Add one with
     `{command} new backlog --kind <kind> --size <S|M|L> --title "..." --topic <topic> --cwd .`,
     which writes that shape and creates the file or heading when missing. Keep the title
@@ -159,9 +164,13 @@ because a safety hook cannot resolve a path that a command substitution sets.
     the user reading it weeks later, who knows the product but not the code and never saw
     this session: name the change in the product's words, not this session's terms or the
     code's names, and put files, approach, and any non-obvious reason in the detail.
-    Questions for the user go under `## decide`. Delete a finished item with its detail,
-    and one that will never be done; never tick or annotate it. Git history records what
-    was finished.
+    Questions for the user go under `## decide`. Two things are not backlog items: a
+    manual check you cannot run, which you hand to the user in your reply, and a note to
+    add to a spec, CLAUDE.md, a rules file, or other agent instructions. Edit a spec in
+    the session that settles the point; a fact worth keeping is captured as a learning
+    at session end. Delete a finished item with its
+    detail, and one that will never be done; never tick or annotate it. Git history
+    records what was finished.
   - Specs: `specs/` holds one design record per feature, named `<date>-<topic>.md` and
     kept after the work ships. Before designing or changing a feature, search them so a
     settled decision is not reopened: `{command} search "<words>" --specs` matches each
@@ -215,7 +224,11 @@ def render(injection: Injection, *, command: str = "sessionmemory") -> str:
         lines.extend(f"  runbooks/{name}" for name in injection.runbooks)
     lines.extend(["", "## Open work", ""])
     item = "item" if injection.open_backlog == 1 else "items"
-    lines.append(f"  {injection.open_backlog} open backlog {item}")
+    open_line = f"  {injection.open_backlog} open backlog {item}"
+    if injection.backlog_topics:
+        by_topic = ", ".join(f"#{tag} {count}" for tag, count in injection.backlog_topics.items())
+        open_line += f", by topic: {by_topic}"
+    lines.append(open_line)
     spec = "spec" if injection.specs == 1 else "specs"
     lines.append(f"  {injection.specs} {spec} in specs/")
     return "\n".join(lines)
@@ -228,6 +241,7 @@ def payload(injection: Injection, *, command: str) -> dict[str, object]:
         "project": injection.project,
         "titles": list(injection.titles),
         "open_backlog": injection.open_backlog,
+        "backlog_topics": dict(injection.backlog_topics),
         "specs": injection.specs,
         "reference": list(injection.reference),
         "runbooks": list(injection.runbooks),

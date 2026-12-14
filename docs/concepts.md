@@ -362,7 +362,7 @@ migration is needed.
 
 `sessionmemory inject` prints one block: a fixed guidance section that says how to read
 and write the vault, then the title of every learning the project holds, then the name of
-every reference doc and every runbook, then a count of open backlog items and a count of specs. No
+every reference doc and every runbook, then a count of open backlog items by topic and a count of specs. No
 summaries, no bodies, no triggers.
 
 Specs are counted rather than listed because a spec outlives the work it describes. A

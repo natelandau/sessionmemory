@@ -49,6 +49,7 @@ def test_build_lists_titles_sorted_and_counts_open_backlog_and_specs(tmp_path):
 
     assert result.titles == ("Alpha learning", "Beta learning")
     assert result.open_backlog == 3
+    assert result.backlog_topics == {"a": 1}
     assert result.specs == 2
 
 
@@ -71,7 +72,7 @@ def test_render_leads_with_guidance_and_names_the_command(tmp_path):
     assert "/x/bin/sessionmemory search" in text
     assert "## What this project knows" in text
     assert "  - Alpha learning\n  - Beta learning" in text
-    assert "3 open backlog items" in text
+    assert "3 open backlog items, by topic: #a 1" in text
     assert "2 specs in specs/" in text
 
 
