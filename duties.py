@@ -149,8 +149,9 @@ def ty(ctx: Context) -> None:
             "check",
             "src/",
             "scripts/",
+            "hooks/",
             name="ty",
-            paths=("src/", "scripts/", "pyproject.toml", "uv.lock", "duties.py"),
+            paths=("src/", "scripts/", "hooks/", "pyproject.toml", "uv.lock", "duties.py"),
         ),
         title=pyprefix("ty check"),
     )
