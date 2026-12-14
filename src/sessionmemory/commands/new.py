@@ -18,7 +18,7 @@ from sessionmemory.commands._common import (
     fail,
     require_project,
     require_vault,
-    resolve_body,
+    resolve_text_option,
 )
 from sessionmemory.lib import backlog, field, paths, specs
 from sessionmemory.lib.config import now, today
@@ -60,6 +60,9 @@ DETAIL = typer.Option(
     "--detail",
     help="Context written as nested bullets under the item: why, where, what was tried.",
 )
+DETAIL_FILE = typer.Option(
+    None, "--detail-file", help="Read the detail from a file, or stdin for '-'."
+)
 
 
 def _report(path: Path, title: str, *, as_json: bool, uuid: str | None = None) -> None:
@@ -91,7 +94,7 @@ def new_learning(
     as_json: bool = JSON_OPTION,
 ) -> None:
     """Create a learning: one fact this project should remember."""
-    body = resolve_body(body, body_file)
+    body = resolve_text_option(body, body_file, option="--body")
     vault = require_vault()
     slug = require_project(vault, cwd)
     try:
@@ -120,7 +123,7 @@ def new_spec(
     The new spec is reported only once the old one is marked, so a printed path always
     means both writes landed.
     """
-    body = resolve_body(body, body_file)
+    body = resolve_text_option(body, body_file, option="--body")
     vault = require_vault()
     slug = require_project(vault, cwd)
     _write(
@@ -149,7 +152,7 @@ def _new_living_document(
 ) -> None:
     vault = require_vault()
     slug = require_project(vault, cwd)
-    body = resolve_body(body, body_file)
+    body = resolve_text_option(body, body_file, option="--body")
     _write(
         lambda: field.new_living_document(locate(vault, slug), title=title, body=body, now=now()),
         title,
@@ -169,7 +172,7 @@ def new_plan(
     """Create a plan for this project."""
     vault = require_vault()
     slug = require_project(vault, cwd)
-    body = resolve_body(body, body_file)
+    body = resolve_text_option(body, body_file, option="--body")
     _write(
         lambda: field.new_document(
             paths.plans_dir(vault, slug), title=title, body=body, now=now(), day=today()
@@ -206,12 +209,13 @@ def new_reference(
 
 
 @app.command("backlog", help="Add one open item to this project's backlog.md.")
-def new_backlog(
+def new_backlog(  # noqa: PLR0913
     kind: Kind = KIND,
     size: Size = SIZE,
     title: str = DESCRIPTION,
     topic: str | None = TOPIC,
     detail: str | None = DETAIL,
+    detail_file: Path | None = DETAIL_FILE,
     cwd: Path | None = CWD_OPTION,
     *,
     as_json: bool = JSON_OPTION,
@@ -221,6 +225,7 @@ def new_backlog(
     Raises:
         typer.Exit: The title or topic cannot be written as a well-formed line.
     """
+    detail = resolve_text_option(detail or "", detail_file, option="--detail") or None
     vault = require_vault()
     slug = require_project(vault, cwd)
     path = paths.backlog_path(vault, slug)

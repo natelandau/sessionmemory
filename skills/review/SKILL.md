@@ -102,15 +102,18 @@ Apply every verdict. No delete and no edit needs a confidence gate.
 
   ```bash
   "$CLI" new backlog --kind <kind> --size <S|M|L> --title "<item>" --topic <topic> \
-    --detail "<context from the page>" --cwd .
+    --detail-file - --cwd . <<'EOF'
+  <context from the page>
+  EOF
   ```
 
-  The command writes the line under the correct `## <kind>` heading, with the
-  detail as nested bullets under it. Carry the page's useful context into
-  `--detail` before the page is deleted, in single quotes when it holds a
-  backtick or `$`. Rewrite the page's title for the user, who knows the product
-  but not the code: say what changes in the product's words, and carry the files
-  and the reason into `--detail`. A page whose
+  Drop the list's two-space indent when you run it: the closing `EOF` must start
+  its line, or the heredoc never ends. The command writes the line under the
+  correct `## <kind>` heading, with the detail as nested bullets under it. Carry
+  the page's useful context into the detail before the page is deleted. Rewrite
+  the page's title for the user, who knows the product but not the code: say what
+  changes in the product's words, and carry the files and the reason into the
+  detail. A page whose
   `learning_role` is `workaround` stays. A page whose `learning_role` is
   `superseded` is deleted, the same as any other `DELETE`.
 - CLAUDE.md promotion, from `claude_md_candidate`: recommend only. Report the

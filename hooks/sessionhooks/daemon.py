@@ -37,7 +37,7 @@ def _redirect_stdio(out_path: Path) -> None:
         _log.exception("could not redirect the daemon's output to %s", out_path)
 
 
-def detach(work: Callable[[], None], *, out_path: Path, name: str) -> bool:
+def detach(work: Callable[[], object], *, out_path: Path, name: str) -> bool:
     """Run `work` in a detached daemon so a hook can return before it finishes.
 
     Never raises in the calling process. A crash inside `work` is logged by the daemon.

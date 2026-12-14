@@ -160,8 +160,8 @@ product but not the code and never saw this session: say what changes in the
 product's words, not this session's terms or the code's names, and put files and
 approach in the detail, with the reason when it is not obvious. Put the context a later session needs (why, where, what was tried)
 in `--detail`, which the CLI writes as nested bullets under the item, one per line
-of the text. Put the detail in single quotes when it holds a backtick or `$`, or
-the shell runs or expands it. Indented lines are never counted as items. The command warns when a topic is new, a title is too
+of the text. When the detail holds a backtick, `$`, or a quote, pass it with
+`--detail-file -` and a `<<'EOF'` heredoc instead, or the shell runs or expands it. Indented lines are never counted as items. The command warns when a topic is new, a title is too
 long for one line, or the detail is long enough to belong in a spec.
 
 Two things are not backlog items. A manual check you cannot run is a step for the
