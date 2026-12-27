@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from sessionhooks import log, snapshot, transcript
 from sessionhooks.guard import Target, WriteGuard
-from sessionhooks.sweep import Sweep, SweepJob
+from sessionhooks.sweep import Sweep, SweepJob, newest_messages
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -175,7 +175,7 @@ class ManualSweep:
             started=transcript.session_start(entries),
         )
         sweep = Sweep(self.store, self.config, vault=self.vault, env=self.env)
-        earlier = transcript.messages_before_last_compaction(entries)
+        earlier = newest_messages(transcript.messages_before_last_compaction(entries))
         composed = sweep.compose(
             job, manual=True, earlier_messages=self.earlier_messages_path if earlier else None
         )

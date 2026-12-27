@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from sessionhooks import sweep as sweep_mod  # ty: ignore[unresolved-import]
 from sessionhooks.config import SessionMemoryConfig  # ty: ignore[unresolved-import]
 from sessionhooks.guard import Target  # ty: ignore[unresolved-import]
 from sessionhooks.manual import (  # ty: ignore[unresolved-import]
@@ -149,6 +150,25 @@ def test_begin_hands_over_the_messages_before_a_compaction(manual_factory, tmp_p
     assert "after the compaction" not in text
     assert earlier.stat().st_mode & 0o777 == 0o600
     assert str(earlier) in prompt
+
+
+def test_begin_hands_over_only_what_fits(
+    manual_factory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a very long conversation is handed over from its newest messages back."""
+    # Given a compacted session over the limit
+    monkeypatch.setattr(sweep_mod, "CONVERSATION_CHAR_LIMIT", 1000)
+    entries = [_user("oldest " + "x" * 900), _user("newest " + "x" * 900), *compaction()]
+    _write_transcript(tmp_path, entries)
+
+    # When starting a manual sweep
+    manual = manual_factory()
+    manual.begin()
+
+    # Then the file starts at the newest message that fits
+    text = manual.earlier_messages_path.read_text(encoding="utf-8")
+    assert "newest" in text
+    assert "oldest" not in text
 
 
 def test_begin_without_a_compaction_removes_a_stale_file(manual_factory, tmp_path: Path) -> None:

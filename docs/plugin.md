@@ -356,7 +356,9 @@ The worker hands the transcript to a headless `claude -p` run whose working dire
 this project's vault folder.
 
 The pass reads the whole conversation, including the messages from before a compaction.
-If you swept the session by hand, the pass reads only the messages after that sweep.
+If you swept the session by hand, the pass reads only the messages after that sweep. If
+the conversation is over 500,000 characters, the pass drops the oldest messages until the
+rest fits, and the hooks log says how many it dropped.
 
 Only main conversations are swept. The hooks log names the reason for each session that
 the pass skips:

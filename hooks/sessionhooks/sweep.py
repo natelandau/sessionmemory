@@ -66,6 +66,9 @@ NOTHING_TO_RECORD = "SESSIONMEMORY-NOTHING-TO-RECORD"
 # agent opening one to do part of a plan. It leaves the other hooks running.
 SWEEP_ENABLED_ENV = "SESSIONMEMORY_SWEEP_ENABLED"
 SWEEP_OFF_VALUES = frozenset({"false", "0"})
+# About 125,000 tokens. With the instructions, existing memory, and Claude Code's own
+# prompt it still fits a 200,000-token model.
+CONVERSATION_CHAR_LIMIT = 500_000
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "sweep.md"
 CRITERIA_PATH = Path(__file__).resolve().parent.parent / "prompts" / "_capture-criteria.md"
 EARLIER_MESSAGES_PROMPT_PATH = PROMPT_PATH.with_name("_earlier-messages.md")
@@ -91,6 +94,30 @@ def queue_wait(config: SessionMemoryConfig) -> float:
     return max(QUEUE_WAIT_FLOOR, float(QUEUED_SWEEPS * (config.sweep_timeout + SWEEP_OVERHEAD)))
 
 
+def newest_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Drop the oldest messages of a conversation too large for one model run.
+
+    A prompt over the model's context fails the whole sweep, and the end of a session
+    holds what it decided. The newest message is always kept.
+    """
+    size = 0
+    kept = 0
+    for message in reversed(messages):
+        size += len(json.dumps(message, ensure_ascii=False))
+        if kept and size > CONVERSATION_CHAR_LIMIT:
+            break
+        kept += 1
+    dropped = len(messages) - kept
+    if dropped:
+        _log.warning(
+            "sweep dropped the oldest %d of %d messages: conversation over %d characters",
+            dropped,
+            len(messages),
+            CONVERSATION_CHAR_LIMIT,
+        )
+    return messages[dropped:]
+
+
 def _transcript_text(window: list[dict[str, Any]]) -> str:
     """Serialize the window's real conversation (role + text only) for the prompt.
 
@@ -98,7 +125,7 @@ def _transcript_text(window: list[dict[str, Any]]) -> str:
     agent's thinking, its tool calls/results, and system/hook noise are dropped
     by `transcript.meaningful_text` since none of them are durable memory.
     """
-    return json.dumps(transcript.meaningful_text(window), ensure_ascii=False)
+    return json.dumps(newest_messages(transcript.meaningful_text(window)), ensure_ascii=False)
 
 
 def _git_context(cwd: str, *, timeout: int = 10) -> str:

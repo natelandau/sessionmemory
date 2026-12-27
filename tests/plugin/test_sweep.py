@@ -520,6 +520,51 @@ def test_gate_sweeps_only_the_work_after_a_manual_sweep(tmp_path: Path) -> None:
     assert job.window == after
 
 
+@pytest.mark.parametrize(
+    ("sizes", "kept"),
+    [
+        pytest.param([100, 100, 100], [0, 1, 2], id="fits"),
+        pytest.param([400, 400, 400], [1, 2], id="oldest dropped"),
+        pytest.param([100, 5000, 100], [2], id="nothing older than a dropped message"),
+        pytest.param([100, 5000], [1], id="newest always kept"),
+    ],
+)
+def test_newest_messages_drops_the_oldest_over_the_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sizes: list[int], kept: list[int]
+) -> None:
+    """Verify a conversation too large for the model loses its start, on record, not its end."""
+    # Given messages of the given sizes and a limit of 1000 characters
+    hooks_log = capture_hooks_log(tmp_path)
+    monkeypatch.setattr(sweep_mod, "CONVERSATION_CHAR_LIMIT", 1000)
+    messages = [{"role": "user", "text": str(i) * size} for i, size in enumerate(sizes)]
+
+    # When fitting them
+    result = sweep_mod.newest_messages(messages)
+
+    # Then an unbroken run of the newest remains, and the log says when any were dropped
+    assert result == [messages[i] for i in kept]
+    dropped = len(sizes) - len(kept)
+    assert (f"dropped the oldest {dropped} of {len(sizes)}" in hooks_log_text(hooks_log)) is (
+        dropped > 0
+    )
+
+
+def test_compose_fits_a_large_conversation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify the worker's prompt holds the newest messages of a conversation over the limit."""
+    # Given a conversation twice the limit
+    monkeypatch.setattr(sweep_mod, "CONVERSATION_CHAR_LIMIT", 1000)
+    window = [_user("oldest " + "x" * 900), _user("newest " + "x" * 900)]
+
+    # When composing the prompt
+    vault = _FakeVault(_target_at(tmp_path / "vault"))
+    sweep = Sweep(store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]), vault=vault)
+    _, prompt = sweep.compose(SweepJob(window=window, cwd=str(tmp_path), session_id="big"))
+
+    # Then only the newest message is in it
+    assert "newest xxx" in prompt
+    assert "oldest xxx" not in prompt
+
+
 def test_gate_skips_a_subagent_event(tmp_path: Path) -> None:
     """Verify a hook that fires inside a subagent never sweeps the main conversation."""
     # Given a session long enough to sweep, and an event raised inside a subagent
