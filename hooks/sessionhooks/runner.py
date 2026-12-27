@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from sessionhooks import log
-from sessionhooks.config import DEFAULT_SWEEP_TIMEOUT
+from sessionhooks.config import DEFAULT_SWEEP_MODEL, DEFAULT_SWEEP_TIMEOUT
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -41,7 +41,6 @@ OUTRANKING_AUTH_ENV = (
 # Tools that alter a file. Only these produce a path the containment backstop
 # may revert.
 MUTATING_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
-DEFAULT_MODEL = "claude-sonnet-4-6"
 # The vault CLI creates every note through Bash; the file tools read and refine them.
 SWEEP_TOOLS = "Bash,Read,Edit,Write"
 # What `claude` prints, before any model call, when its version has no such option.
@@ -228,7 +227,7 @@ class ClaudeRunner:
     def __init__(
         self,
         *,
-        model: str = DEFAULT_MODEL,
+        model: str = DEFAULT_SWEEP_MODEL,
         timeout: int = DEFAULT_SWEEP_TIMEOUT,
         save_transcript: bool = True,
         extra_env: Mapping[str, str] | None = None,
