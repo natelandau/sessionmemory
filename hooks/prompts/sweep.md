@@ -28,6 +28,8 @@ transcript, read this conversation.
 - Create a learning with the CLI, never with the Write tool: the CLI owns the
   filename, the uuid, and the dates. Use Write and Edit on a page after the CLI
   has created it, and on any page that already exists.
+- Write notes in plain, complete sentences. Never use an em-dash; use a comma, a
+  period, or a colon.
 - Keep a learning under 8KB. More detail is a second learning, not a longer one.
   A log has no size limit.
 - Never write outside this project's folder.

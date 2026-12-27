@@ -362,6 +362,11 @@ detached worker that outlives session teardown, so nothing waits on it.
 The worker hands the transcript to a headless `claude -p` run whose working directory is
 this project's vault folder.
 
+The run starts in Claude Code's safe mode, with only the Bash, Read, Edit, and Write
+tools. It does not load your `CLAUDE.md` files, plugins, skills, hooks, or MCP servers,
+which makes each sweep cheaper. If your version of Claude Code has no safe mode, the pass
+runs with your full setup, and the hooks log says so.
+
 The pass reads the whole conversation, including the messages from before a compaction.
 If you swept the session by hand, the pass reads only the messages after that sweep. If
 the conversation is over 500,000 characters, the pass drops the oldest messages until the
