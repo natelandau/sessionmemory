@@ -11,7 +11,7 @@ from sessionmemory.lib.paths import SYSTEM_DIR
 
 VAULT_ENV_VAR = "SESSIONMEMORY_VAULT"
 
-# The plugin's settings file, read here only for `[vault] root`.
+# The plugin's settings file. The CLI reads `[vault] root` and `[projects] exclude` from it.
 CONFIG_FILE = Path("~/.claude/sessionmemory.toml")
 
 VAULT_MARKER = "vault.toml"
@@ -56,26 +56,33 @@ def vault_root() -> Path:
     return root
 
 
-def _configured_root() -> str | None:
-    """Return `[vault] root` from the config file, or None when it names nothing.
+def read_config_file() -> dict[str, object]:
+    """Read the settings file whole, so every setting the CLI uses fails the same way.
 
-    A value that is not a string is treated as absent, as the hooks treat it. An
-    unparsable file raises rather than reading as absent, because a person at a keyboard
+    An unparsable file raises rather than reading as empty, because a person at a keyboard
     fixes a named parse error faster than a "not set" message that is not true.
+
+    Returns:
+        dict[str, object]: The file's tables, or an empty mapping when there is no file.
 
     Raises:
         VaultNotConfiguredError: If the file exists but cannot be read or parsed.
     """
-    path = CONFIG_FILE.expanduser()
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        return tomllib.loads(CONFIG_FILE.expanduser().read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return None
+        return {}
     except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError) as error:
         msg = f"{CONFIG_FILE} could not be read: {error}"
         raise VaultNotConfiguredError(msg) from error
 
-    vault = data.get("vault")
+
+def _configured_root() -> str | None:
+    """Return `[vault] root` from the config file, or None when it names nothing.
+
+    A value that is not a string is treated as absent, as the hooks treat it.
+    """
+    vault = read_config_file().get("vault")
     if not isinstance(vault, dict):
         return None
     root = vault.get("root")
