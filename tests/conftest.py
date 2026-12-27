@@ -38,13 +38,22 @@ def _isolated_config_file(tmp_path, monkeypatch) -> None:
 
 
 @pytest.fixture
-def write_exclude():
+def write_config():
+    """Return a function that writes text to the CLI's config file."""
+
+    def write(text: str) -> None:
+        config.CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        config.CONFIG_FILE.write_text(text, encoding="utf-8")
+
+    return write
+
+
+@pytest.fixture
+def write_exclude(write_config):
     """Return a function that writes the `[projects] exclude` list to the CLI's config file."""
 
     def write(*entries: object) -> None:
-        config.CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        text = tomli_w.dumps({"projects": {"exclude": list(entries)}})
-        config.CONFIG_FILE.write_text(text, encoding="utf-8")
+        write_config(tomli_w.dumps({"projects": {"exclude": list(entries)}}))
 
     return write
 

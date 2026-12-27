@@ -399,6 +399,19 @@ def test_an_excluded_checkout_writes_nothing(tmp_path, monkeypatch, switch_machi
     assert roots.load(vault) == {}
 
 
+def test_a_faulty_exclude_list_holds_back_new_remotes(tmp_path, monkeypatch, write_exclude):
+    """Add no remote while a faulty entry could be the one meant to cover the checkout."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    _register(vault, root=tmp_path)
+    listed = "github.com/example/ledger-cli"
+    _fake_git(monkeypatch, tmp_path, (listed, "github.com/example/private-mirror"))
+    write_exclude("relative/path")
+
+    assert resolve(vault, tmp_path).slug == "ledger-cli"
+    assert load(vault)["ledger-cli"].remotes == (listed,)
+
+
 class _FakeContext:
     """A stand-in for GitContext with controllable values."""
 

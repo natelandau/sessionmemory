@@ -16,7 +16,7 @@ from pathlib import Path
 from sessionmemory.lib import config
 
 EXCLUDE_KEY = "[projects] exclude"
-SUBFOLDERS_SUFFIX = "/**"
+SUBFOLDERS_NAME = "**"
 # `[` is left out, since it is common in real folder names.
 WILDCARDS = "*?"
 
@@ -71,6 +71,18 @@ class Exclusions:
         return None
 
 
+def excluded_by_text(entry: str) -> str:
+    """Name an entry and where it is, for a sentence that already names the folder.
+
+    Args:
+        entry (str): The matching entry as typed.
+
+    Returns:
+        str: A phrase starting with "excluded by".
+    """
+    return f"excluded by {entry!r} in {EXCLUDE_KEY} of {config.CONFIG_FILE}"
+
+
 def excluded_message(target: Path, entry: str) -> str:
     """Say which entry excludes a folder, so the person knows what to change.
 
@@ -81,7 +93,7 @@ def excluded_message(target: Path, entry: str) -> str:
     Returns:
         str: One line naming the folder, the entry, and the file that holds it.
     """
-    return f"{target} is excluded by {entry!r} in {EXCLUDE_KEY} of {config.CONFIG_FILE}"
+    return f"{target} is {excluded_by_text(entry)}"
 
 
 def _is_same_folder(first: Path, second: Path) -> bool:
@@ -97,13 +109,13 @@ def _parse(entry: object) -> Exclusion:
     if not isinstance(entry, str):
         msg = "is not a string"
         raise InvalidEntryError(msg)
-    text = entry.removesuffix(SUBFOLDERS_SUFFIX)
-    includes_subfolders = text != entry
-    if any(wildcard in text for wildcard in WILDCARDS):
-        msg = f"can use a wildcard only as a final {SUBFOLDERS_SUFFIX}"
+    path = Path(entry)
+    includes_subfolders = path.name == SUBFOLDERS_NAME
+    if includes_subfolders:
+        path = path.parent
+    if any(wildcard in str(path) for wildcard in WILDCARDS):
+        msg = f"can use a wildcard only as a final /{SUBFOLDERS_NAME}"
         raise InvalidEntryError(msg)
-    # `/**` alone leaves nothing, and means everything under the root.
-    path = Path(text or "/") if includes_subfolders else Path(text)
     try:
         path = path.expanduser()
     except RuntimeError as error:

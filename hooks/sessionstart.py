@@ -103,7 +103,6 @@ if TYPE_CHECKING:
     import logging
 
     from sessionhooks.config import SessionMemoryConfig
-    from sessionhooks.failed_sweeps import FailedSweep
     from sessionhooks.store import Store
 
 # Start sources that carry on a session already recorded rather than opening a new
@@ -121,6 +120,11 @@ LOCAL_LINKED_NOTE = (
     "This checkout's CLAUDE.local.md was linked from the vault during this session start, "
     "so Claude Code did not load it for this session. It loads on its own from the next "
     "session. Its content follows."
+)
+
+EXCLUDE_PROBLEMS_NOTE = (
+    "This project is not registered with the vault, and no folder can be registered until "
+    "the person corrects their exclude list. Tell them:"
 )
 
 LOCAL_PENDING_NOTE = (
@@ -191,18 +195,6 @@ def _unregistered_hint(vault: VaultCLI) -> str:
     )
 
 
-def _exclude_problems_hint(problems: list[str]) -> str:
-    """The line an unregistered project receives while the exclude list has a fault."""
-    lines = [
-        (
-            "This project is not registered with the vault, and no folder can be registered "
-            "until the person corrects their exclude list. Tell them:"
-        ),
-        *(f"- {problem}" for problem in problems),
-    ]
-    return "\n".join(lines)
-
-
 def _registered_note(slug: str) -> str:
     """The line a session receives when this start registered its repository."""
     return f"This repository was registered with the vault as project '{slug}'."
@@ -250,10 +242,10 @@ def _memory_block(
     registered = resolution is not None and resolution.get("registered") is True
     slug: str | None = None
     if not registered:
-        problems = resolution.get("exclude_problems") if resolution is not None else None
-        if isinstance(problems, list) and problems:
+        faults = _problems_block(resolution, key="exclude_problems", note=EXCLUDE_PROBLEMS_NOTE)
+        if faults:
             notes.append("unregistered: exclude list has a fault")
-            return _exclude_problems_hint([str(problem) for problem in problems])
+            return faults[0]
         # A slug is permanent, so only a git working tree with a remote is registered
         # unattended: a remote is the one thing that shows it is not a project another
         # machine registered under another folder name. Every other refusal belongs to
@@ -454,33 +446,6 @@ def _commit_and_sync(
     return synced.notice
 
 
-def _resolve_project(
-    vault: VaultCLI | None, *, cwd: Path, clauses: list[str]
-) -> tuple[dict[str, Any] | None, bool]:
-    """What the CLI answers for `cwd`, None when it cannot, and whether the person excluded it."""
-    resolution = vault.resolve(cwd=cwd, env=os.environ) if vault is not None else None
-    excluded = resolution is not None and resolution.get("excluded") is True
-    if excluded:
-        clauses.append("excluded")
-    return resolution, excluded
-
-
-def _failures_to_show(
-    cfg: SessionMemoryConfig, failed_sweeps: FailedSweeps, *, excluded: bool
-) -> list[FailedSweep]:
-    """The failed sweeps this session is told about, none when nobody would act on them."""
-    # Each failure is shown once, so a `claude -p` run must not use up the notice: nobody
-    # reads its session.
-    if (
-        excluded
-        or not cfg.sweep_enabled
-        or sweeps_off(os.environ)
-        or os.environ.get(ENTRYPOINT_ENV) == HEADLESS_ENTRYPOINT
-    ):
-        return []
-    return failed_sweeps.unannounced()
-
-
 def _memory_and_local_blocks(
     cfg: SessionMemoryConfig,
     *,
@@ -523,7 +488,8 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
         return  # resume with everything off: nothing left to do
 
     blocks: list[str] = []
-    resolution, excluded = _resolve_project(vault, cwd=cwd, clauses=clauses)
+    resolution = vault.resolve(cwd=cwd, env=os.environ) if vault is not None else None
+    excluded = resolution is not None and resolution.get("excluded") is True
 
     # Handoff first (freshest, most task-specific) and independent of inject config,
     # since the user explicitly created it. Read now, delete only after a clean emit.
@@ -542,12 +508,22 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
         _record_session_state(store, payload=payload, cwd=cwd)
 
     failed_sweeps = FailedSweeps(store.state_dir)
-    unannounced = _failures_to_show(cfg, failed_sweeps, excluded=excluded)
+    # Each failure is shown once, so a `claude -p` run must not use up the notice: nobody
+    # reads its session.
+    show_failed_sweeps = (
+        cfg.sweep_enabled
+        and not excluded
+        and not sweeps_off(os.environ)
+        and os.environ.get(ENTRYPOINT_ENV) != HEADLESS_ENTRYPOINT
+    )
+    unannounced = failed_sweeps.unannounced() if show_failed_sweeps else []
     if unannounced:
         blocks.append(failed_sweep_notice(unannounced, root=store.root))
         clauses.append(f"failed sweeps shown: {len(unannounced)}")
 
-    if not excluded:
+    if excluded:
+        clauses.append("excluded")
+    else:
         blocks.extend(
             _memory_and_local_blocks(
                 cfg, cwd=cwd, vault=vault, resolution=resolution, clauses=clauses, log=log

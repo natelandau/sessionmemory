@@ -210,30 +210,27 @@ def test_unlisted_remotes_reports_a_remote_the_registry_lacks(tmp_path):
     assert "github.com/example/ledger-cli" in findings[0].message
 
 
-def test_unlisted_remotes_skips_an_excluded_checkout(tmp_path, write_exclude):
-    """Say nothing about remotes no command will add, or the finding could never clear."""
-    checkout = _checkout_with_origin(
-        tmp_path, "ledger-cli", "https://github.com/example/ledger-cli.git"
-    )
-    registry.save(
-        tmp_path,
-        {"ledger-cli": registry.Project(slug="ledger-cli", remotes=(), root=str(checkout))},
-    )
-    write_exclude(str(checkout))
-
-    assert doctor.unlisted_remotes(tmp_path, StubEmbedder()) == []
-
-
 def _register_folder(vault, folder: Path) -> None:
-    folder.mkdir()
     registry.save(
         vault, {"ledger-cli": registry.Project(slug="ledger-cli", remotes=(), root=str(folder))}
     )
 
 
+def test_unlisted_remotes_skips_an_excluded_checkout(tmp_path, write_exclude):
+    """Say nothing about remotes no command will add, or the finding could never clear."""
+    checkout = _checkout_with_origin(
+        tmp_path, "ledger-cli", "https://github.com/example/ledger-cli.git"
+    )
+    _register_folder(tmp_path, checkout)
+    write_exclude(str(checkout))
+
+    assert doctor.unlisted_remotes(tmp_path, StubEmbedder()) == []
+
+
 def test_excluded_projects_reports_a_registered_excluded_folder(tmp_path, write_exclude):
     """Report a project whose folder is excluded, with the command that removes it."""
     folder = tmp_path / "ledger-cli"
+    folder.mkdir()
     _register_folder(tmp_path, folder)
     entry = f"{tmp_path}/**"
     write_exclude(entry)
@@ -251,7 +248,9 @@ def test_excluded_projects_ignores_a_project_with_no_root_here(
     tmp_path, write_exclude, switch_machine
 ):
     """Say nothing about a project this machine has no checkout of."""
-    _register_folder(tmp_path, tmp_path / "ledger-cli")
+    folder = tmp_path / "ledger-cli"
+    folder.mkdir()
+    _register_folder(tmp_path, folder)
     write_exclude(f"{tmp_path}/**")
     switch_machine()
 

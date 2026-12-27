@@ -24,6 +24,7 @@ from sessionmemory.commands._common import (
 from sessionmemory.lib import exclusions, projectremoval, registration, registry
 from sessionmemory.lib import paths as paths_lib
 from sessionmemory.lib.config import today
+from sessionmemory.lib.gitinfo import git_context
 
 if TYPE_CHECKING:
     from sessionmemory.lib.resolve import Resolution
@@ -342,9 +343,9 @@ def _remove_project(vault: Path, slug: str, *, yes: bool) -> projectremoval.Proj
     """
     removal = projectremoval.prepare(vault=vault, slug=slug, cwd=Path.cwd())
     # A session in an excluded checkout registers nothing, so there is nothing to warn of.
-    if (
-        removal.root_exists
-        and exclusions.load().match(target=Path(removal.root), repo_root=None) is None
+    root = Path(removal.root)
+    if removal.root_exists and not exclusions.load().match(
+        target=root, repo_root=git_context(root).repo_root
     ):
         pp.warning(
             f"the checkout {removal.root} still exists",

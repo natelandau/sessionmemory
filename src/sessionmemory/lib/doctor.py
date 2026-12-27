@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 from sessionmemory.lib import (
     backlog,
-    config,
     exclusions,
     field,
     fieldindex,
@@ -290,6 +289,9 @@ def excluded_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
     """
     excluded = exclusions.load()
     findings = [Finding(check="exclude", path="", message=problem) for problem in excluded.problems]
+    # Asking git about every checkout is the slow part, and most lists are empty.
+    if not excluded.entries:
+        return findings
     try:
         projects = registry.load(vault)
     except (registry.RegistryError, roots.RootsError):
@@ -307,10 +309,9 @@ def excluded_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
                 check="exclude",
                 path=project.root,
                 message=(
-                    f"excluded by {entry!r} in {exclusions.EXCLUDE_KEY} of {config.CONFIG_FILE}, "
-                    "but still registered; to delete its pages for every machine that shares "
-                    f"the vault, run: sessionmemory project remove {slug}; to keep using it, "
-                    "delete the entry"
+                    f"{exclusions.excluded_by_text(entry)}, but still registered; to delete "
+                    "its pages for every machine that shares the vault, run: "
+                    f"sessionmemory project remove {slug}; to keep using it, delete the entry"
                 ),
                 project=slug,
             )

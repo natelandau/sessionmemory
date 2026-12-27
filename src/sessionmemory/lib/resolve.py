@@ -29,7 +29,8 @@ the result rather than raised, so the command that asked still runs.
 
 A folder on the person's exclude list still resolves, so its pages can be read by hand
 before the project is removed. It records no root and adds no remote, since a remote
-would publish the excluded repository's address through the synced registry.
+would publish the excluded repository's address through the synced registry. A fault in
+the list holds these writes back for every folder.
 """
 
 from __future__ import annotations
@@ -86,11 +87,13 @@ def resolve(vault: Path, cwd: Path) -> Resolution:
     projects = registry.load(vault)
     excluded = exclusions.load()
     excluded_by = excluded.match(target=cwd, repo_root=context.repo_root)
+    # A faulty entry can be the one meant to cover this checkout.
+    can_record = excluded_by is None and not excluded.problems
 
     found = registry.find_by_remote(projects, context.remotes)
     matched_by: MatchKey | None = "remote" if found is not None else None
     if found is not None and not found.root_exists and context.repo_root is not None:
-        if excluded_by is None:
+        if can_record:
             registry.record_roots(vault=vault, recorded={found.slug: str(context.repo_root)})
         found = replace(found, root=str(context.repo_root))
 
@@ -116,7 +119,7 @@ def resolve(vault: Path, cwd: Path) -> Resolution:
         )
 
     remotes_not_saved = ""
-    if excluded_by is None:
+    if can_record:
         found, remotes_not_saved = _add_new_remotes(
             vault=vault, projects=projects, found=found, remotes=context.remotes
         )

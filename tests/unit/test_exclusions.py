@@ -12,11 +12,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _write_config(text: str) -> None:
-    config.CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    config.CONFIG_FILE.write_text(text, encoding="utf-8")
-
-
 @pytest.fixture
 def folders(tmp_path, monkeypatch) -> Path:
     """Build the folders the match table names, with `home` as the home folder."""
@@ -65,7 +60,7 @@ def test_match_ignores_letter_case_where_the_file_system_does(tmp_path, write_ex
 
 
 @pytest.mark.parametrize(
-    "entry", ["relative/path", "", "/a/*/b", "/a/b?", "/a/**/b", "~no-such-user/x", 3]
+    "entry", ["relative/path", "", "/a/*/b", "/a/b?", "/a/**/b", "**", "~no-such-user/x", 3]
 )
 def test_an_invalid_entry_is_a_problem_and_valid_ones_apply(tmp_path, write_exclude, entry):
     """Report an entry that cannot be used without losing the ones that can."""
@@ -77,9 +72,9 @@ def test_an_invalid_entry_is_a_problem_and_valid_ones_apply(tmp_path, write_excl
 
 
 @pytest.mark.parametrize("text", ["not toml [", 'projects = "x"', '[projects]\nexclude = "/a"'])
-def test_an_unusable_list_is_one_problem_naming_the_file(text):
+def test_an_unusable_list_is_one_problem_naming_the_file(write_config, text):
     """Report a file or list that cannot be read rather than excluding nothing silently."""
-    _write_config(text)
+    write_config(text)
     loaded = exclusions.load()
     assert loaded.entries == ()
     assert len(loaded.problems) == 1
@@ -87,8 +82,8 @@ def test_an_unusable_list_is_one_problem_naming_the_file(text):
 
 
 @pytest.mark.parametrize("text", [None, "", "[projects]\n", '[vault]\nroot = "/v"\n'])
-def test_no_list_means_no_exclusions_and_no_problems(text):
+def test_no_list_means_no_exclusions_and_no_problems(write_config, text):
     """Treat a missing file or key as an empty list."""
     if text is not None:
-        _write_config(text)
+        write_config(text)
     assert exclusions.load() == exclusions.Exclusions(entries=(), problems=())
