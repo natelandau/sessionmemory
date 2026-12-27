@@ -116,7 +116,8 @@ folder and everything below it.
 - No command adds a remote or records a root for an excluded folder, nor for any folder
   while `exclude_problems` names an entry.
 - A session opened in an excluded folder is never swept, even if it moves to another
-  folder. To record that work, the person opens a session in the other folder.
+  folder, and neither is one that ends in an excluded folder. To record work in another
+  folder, the person opens a session there.
 - Excluding a registered folder deletes nothing. Its pages stay readable with commands run
   by hand, and only `project remove` deletes them.
 
