@@ -711,7 +711,10 @@ def _declined_findings(co: localmd.Checkout, *, checked: bool) -> list[Finding]:
 def _project_local_findings(
     vault: Path, slug: str, root: Path | None, projects: Mapping[str, registry.Project]
 ) -> list[Finding]:
-    """Report one project's local entries, checking the checkout only when `root` exists."""
+    """Report one project's local entries, checking the checkout only when `root` exists.
+
+    Building the checkout asks git about it, so every local check shares the one built here.
+    """
     findings = []
     legacy = _legacy_finding(vault, slug)
     if legacy is not None:
@@ -741,8 +744,15 @@ def _project_local_findings(
         findings.extend(_import_findings(item))
         findings.extend(_repository_findings(item))
     findings.extend(_declined_findings(co, checked=checked))
-    if not checked:
-        return findings
+    if checked:
+        findings.extend(_link_findings(co, items))
+    findings.extend(_foreign_home_findings(co, items, checked=checked))
+    return findings
+
+
+def _link_findings(co: localmd.Checkout, items: list[localmd.Entry]) -> list[Finding]:
+    """Report the settings copies and each entry's link path in a checkout on this machine."""
+    findings = []
     try:
         tracked: set[str] | None = localmd.tracked_names(co, [*items, localmd.settings_entry(co)])
     except localmd.LocalMdError:
@@ -772,8 +782,9 @@ def local_instructions(vault: Path, _embedder: Embedder) -> list[Finding]:
     copy that git does not ignore, plus a settings copy waiting on the person or one that
     cannot be copied. Also covers `entries.toml`: a file it cannot use, a listed path with
     no vault copy, and a vault copy no entry names. And `declined.toml`: a file it cannot
-    use, and at the registered root, a declined name the checkout has no copy of. An
-    excluded checkout is not checked.
+    use, and at the registered root, a declined name the checkout has no copy of. And
+    every file that names a home folder other than this machine's. An excluded checkout is
+    not checked.
     """
     try:
         projects = registry.load(vault)
@@ -864,20 +875,18 @@ def _file_foreign_home(label: str, path: Path, remedy: str) -> Finding | None:
     return Finding("local", str(path), foreign_home_message(label, found, remedy))
 
 
-def _project_foreign_homes(
-    vault: Path, slug: str, root: Path | None, projects: Mapping[str, registry.Project]
+def _foreign_home_findings(
+    co: localmd.Checkout, items: list[localmd.Entry], *, checked: bool
 ) -> list[Finding]:
-    """Report one project's vault copies, and its checkout's settings, naming another home."""
-    checked = root is not None and root.is_dir()
-    co = (
-        localmd.checkout_at(vault=vault, slug=slug, root=root, projects=projects)
-        if checked and root is not None
-        else localmd.vault_stand_in(vault=vault, slug=slug)
-    )
+    """Report one project's local files that name a home folder other than this machine's.
+
+    A linked entry is one file every machine reads, so an absolute path under one
+    machine's home folder breaks on the others, and only a person can rewrite it. Covers
+    every file of each linked entry's vault copy, the vault's `settings.local.json`, and,
+    when `checked`, the checkout's own, for a path `local sync` cannot translate.
+    """
     try:
-        files = [
-            (item, path) for item in localmd.vault_entries(co) for path in _entry_files(item.target)
-        ]
+        files = [(item, path) for item in items for path in _entry_files(item.target)]
     except OSError as err:
         return [Finding("local", str(co.local), f"cannot be read: {err}")]
     scanned = [(item.name, path, LINKED_HOME_REMEDY) for item, path in files]
@@ -902,32 +911,6 @@ def _project_foreign_homes(
         if (finding := _file_foreign_home(label, path, remedy)) is not None
     ]
     return [*findings, *unchecked]
-
-
-def foreign_home_paths(vault: Path, _embedder: Embedder) -> list[Finding]:
-    """Report local entries that name a home folder other than this machine's.
-
-    A linked entry is one file every machine reads, so an absolute path under one
-    machine's home folder breaks on the others, and only a person can rewrite it. Covers
-    every file of each linked entry's vault copy, the vault's `settings.local.json`, and,
-    where the checkout exists on this machine, its `settings.local.json`, for a path
-    `local sync` cannot translate.
-    """
-    try:
-        projects = registry.load(vault)
-    except registry.RegistryError:
-        # dead_projects reports an unreadable registry.
-        projects = {}
-    excluded = exclusions.load()
-    findings = []
-    for slug in paths.iter_project_slugs(vault):
-        project = projects.get(slug)
-        root = _included_root(project=project, excluded=excluded)
-        findings.extend(
-            replace(finding, project=slug)
-            for finding in _project_foreign_homes(vault, slug, root, projects)
-        )
-    return findings
 
 
 STALE_INDEX_MESSAGE = "index is behind its pages; run: sessionmemory reindex"
@@ -972,7 +955,6 @@ CHECKS: tuple[Callable[[Path, Embedder], list[Finding]], ...] = (
     dangling_references,
     spec_statuses,
     local_instructions,
-    foreign_home_paths,
     stale_indexes,
 )
 
