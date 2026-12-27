@@ -296,10 +296,10 @@ class VaultCLI:
     def inject(self, *, cwd: Path, env: Mapping[str, str]) -> str:
         """The session-start memory block for `cwd`, or "" when there is none.
 
-        `--command` is `command`, so the guidance spells the CLI the way the reader
+        `--cli-name` is `command`, so the guidance spells the CLI the way the reader
         can run it.
         """
-        args = ["inject", "--cwd", str(cwd), "--command", self.command]
+        args = ["session-context", "--cwd", str(cwd), "--cli-name", self.command]
         return (self.output(args, cwd=cwd, env=env) or "").strip()
 
     def project_paths(

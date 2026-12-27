@@ -28,9 +28,9 @@ TITLE = typer.Option(
 SUMMARY = typer.Option("", "--summary", help="One sentence a search result shows.")
 BODY = typer.Option("", "--body", help="Markdown body. Replaces what is there.")
 BODY_FILE = typer.Option(None, "--body-file", help="Read the body from a file, or stdin for '-'.")
-# Accepted and ignored: plugins older than this CLI still pass it, and rejecting it
+# Deprecated and ignored: plugins older than this CLI still pass it, and rejecting it
 # would lose their session log.
-TRANSCRIPT = typer.Option("", "--transcript", hidden=True)
+DEPRECATED_TRANSCRIPT_OPTION = typer.Option("", "--transcript", hidden=True)
 URL = typer.Option("", "--url", help="Where this session can be opened online.")
 JSON = typer.Option(
     False,  # noqa: FBT003
@@ -45,7 +45,7 @@ def write_log_command(  # noqa: PLR0913
     summary: str = SUMMARY,
     body: str = BODY,
     body_file: Path | None = BODY_FILE,
-    _transcript: str = TRANSCRIPT,
+    _transcript: str = DEPRECATED_TRANSCRIPT_OPTION,
     url: str = URL,
     cwd: Path | None = CWD_OPTION,
     *,

@@ -2064,7 +2064,7 @@ def test_render_inlines_capture_criteria() -> None:
         capture_criteria=sweep_mod.CRITERIA_PATH.read_text(encoding="utf-8"),
         vault_cli="/v/bin/sessionmemory",
         repo="/repo",
-        log_command="/v/bin/sessionmemory log --session-id s --title t --cwd /repo",
+        log_command="/v/bin/sessionmemory write-log --session-id s --title t --cwd /repo",
         nothing_sentinel=sweep_mod.NOTHING_TO_RECORD,
         changes="",
         existing_log="",
@@ -2396,7 +2396,7 @@ def test_run_job_prompt_carries_a_ready_to_run_log_command(tmp_path: Path) -> No
     sweep._run_job(SweepJob(window=[], cwd=str(tmp_path), session_id="sess-xyz"))
     # Then the prompt carries the CLI path and every argument already resolved
     assert runner.prompt is not None
-    assert "bin/sessionmemory log" in runner.prompt
+    assert "bin/sessionmemory write-log" in runner.prompt
     assert "--session-id sess-xyz" in runner.prompt
 
 
@@ -2761,7 +2761,9 @@ def test_run_job_log_command_carries_no_title(tmp_path):
     sweep._run_job(SweepJob(window=[], cwd=str(tmp_path), session_id="abc"))
 
     assert runner.prompt is not None
-    command_lines = [line for line in runner.prompt.splitlines() if " log --session-id abc" in line]
+    command_lines = [
+        line for line in runner.prompt.splitlines() if " write-log --session-id abc" in line
+    ]
     assert len(command_lines) == 1
     assert "--title" not in command_lines[0]
 

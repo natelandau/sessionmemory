@@ -215,7 +215,7 @@ copy by pasting the command's real output.
 - `bin/sessionmemory` is the only thing allowed to invoke `uv`.
 - `.claude-plugin/plugin.json` and `pyproject.toml` share a version, bumped together by
   commitizen `version_files`.
-- `sessionmemory log` replaces the whole body on every call, which is why the sweep is
+- `sessionmemory write-log` replaces the whole body on every call, which is why the sweep is
   handed the existing log first.
 - `hooks/prompts/sweep.md` is the one statement of the sweep's rules for both runs;
   `<!-- headless -->` and `<!-- manual -->` blocks are kept for one kind and dropped for

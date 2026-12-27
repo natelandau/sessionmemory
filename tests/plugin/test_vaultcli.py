@@ -50,7 +50,7 @@ def stub_cli(tmp_path: Path, monkeypatch) -> Path:
         # the seam reports having sent.
         "pathlib.Path(__file__).with_name('args.txt').write_text(' '.join(a))\n"
         "if a[0] == 'whichvault': print(os.environ.get('SESSIONMEMORY_VAULT', ''))\n"
-        "elif a[0] == 'inject': print('## Guides\\nstuff')\n"
+        "elif a[0] == 'session-context': print('## Guides\\nstuff')\n"
         "elif a[0] == 'project': print(json.dumps({\n"
         "    'slug': 'demo', 'registered': True, 'project_dir': '/v/projects/demo',\n"
         "    'paths': {'logs': '/v/projects/demo/logs', 'backlog': '/v/projects/demo/backlog'}}))\n"
@@ -195,8 +195,9 @@ def test_inject_tells_the_cli_how_the_reader_must_invoke_it(marked_vault, stub_c
     cli.inject(cwd=tmp_path, env=_env())
 
     recorded = (stub_cli.parent / "args.txt").read_text(encoding="utf-8").split()
-    assert "--command" in recorded
-    assert recorded[recorded.index("--command") + 1] == str(cli.cli)
+    assert recorded[0] == "session-context"
+    assert "--cli-name" in recorded
+    assert recorded[recorded.index("--cli-name") + 1] == str(cli.cli)
 
 
 def test_discovery_uses_the_cli_on_path_when_it_is_recent_enough(
@@ -300,7 +301,7 @@ def test_inject_names_the_bare_command_for_a_cli_on_path(
     VaultCLI.discover(env=env, configured=None).inject(cwd=tmp_path, env=env)
 
     recorded = (tmp_path / "pathbin" / "args.txt").read_text(encoding="utf-8").split()
-    assert recorded[recorded.index("--command") + 1] == "sessionmemory"
+    assert recorded[recorded.index("--cli-name") + 1] == "sessionmemory"
 
 
 @pytest.mark.parametrize(
@@ -335,7 +336,7 @@ def test_a_command_that_cannot_be_run_at_all_yields_nothing(marked_vault, stub_c
 
     monkeypatch.setattr("sessionhooks.vaultcli.subprocess.run", _explode)
 
-    assert cli.run(["inject"], cwd=marked_vault, env=_env()) is None
+    assert cli.run(["session-context"], cwd=marked_vault, env=_env()) is None
 
 
 @pytest.mark.parametrize(
@@ -544,7 +545,7 @@ def test_project_lookup_and_run_share_one_spawn_helper(tmp_path: Path, mocker) -
 
     # When looking up the project and running a command
     lookup = cli.project_lookup(cwd=tmp_path, env={}, timeout=120)
-    cli.run(["inject"], cwd=tmp_path, env={}, timeout=7)
+    cli.run(["session-context"], cwd=tmp_path, env={}, timeout=7)
 
     # Then both calls went through the helper with their own arguments
     assert lookup == Lookup({"slug": "demo"})
@@ -552,7 +553,7 @@ def test_project_lookup_and_run_share_one_spawn_helper(tmp_path: Path, mocker) -
         mocker.call(
             cli, ["project", "--cwd", str(tmp_path), "--json"], cwd=cli.root, env={}, timeout=120
         ),
-        mocker.call(cli, ["inject"], cwd=tmp_path, env={}, timeout=7),
+        mocker.call(cli, ["session-context"], cwd=tmp_path, env={}, timeout=7),
     ]
 
 
