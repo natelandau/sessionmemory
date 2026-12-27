@@ -228,6 +228,40 @@ file with its full path. Each machine keeps that file outside the vault, at
 is set. Correct it by hand, or delete a line that is wrong: a git repository with a
 remote records its root again the next time a command runs in it.
 
+### `exclude`
+
+A project's folder on this machine is on your
+[exclude list](plugin.md#excluding-folders), but the project is still registered:
+
+```
+1 suggestion
+invoice-api
+  exclude  ~/repos/invoice-api
+           excluded by '~/repos/invoice-api' in [projects] exclude of
+           ~/.claude/sessionmemory.toml, but still registered; to delete its pages for
+           every machine that shares the vault, run: sessionmemory project remove
+           invoice-api; to keep using it, delete the entry
+For an AI agent's help, paste the output of: sessionmemory --prompt
+```
+
+Sessions in the folder receive no memory and are not swept, but the project's pages stay
+in the vault.
+
+> **CAUTION:** `sessionmemory project remove` deletes the project for every machine that
+> shares the vault. If you use the project on another machine, leave it registered.
+
+The check also reports each entry in the list that cannot be used:
+
+```
+1 suggestion
+(vault)
+  exclude  ~/.claude/sessionmemory.toml: [projects] exclude entry 'repos/invoice-api' is
+           not an absolute path
+For an AI agent's help, paste the output of: sessionmemory --prompt
+```
+
+Until you correct the entry, no folder can be registered on this machine.
+
 ### `backlog`
 
 A top-level bullet in a project's `backlog.md` is ticked as `- [x]`. Every other

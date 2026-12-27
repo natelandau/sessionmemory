@@ -1191,3 +1191,14 @@ def test_a_registered_excluded_folder_still_answers_by_hand(vault, repo, write_e
     payload = json.loads(shown.stdout)
     assert (payload["slug"], payload["excluded"]) == ("demo", True)
     assert searched.exit_code == 0
+
+
+def test_project_remove_of_an_excluded_checkout_does_not_warn(vault, repo, outside, write_exclude):
+    """Verify no warning that a session registers it again, since exclusion prevents that."""
+    slug = _registered_slug(repo)
+    write_exclude(str(repo))
+
+    result = runner.invoke(app, ["project", "remove", slug, "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert "registers it again" not in result.output

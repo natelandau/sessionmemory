@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 from sessionmemory.lib import (
     backlog,
+    config,
+    exclusions,
     field,
     fieldindex,
     gitinfo,
@@ -48,6 +50,7 @@ CheckName = Literal[
     "datetime",
     "project",
     "registry",
+    "exclude",
     "backlog",
     "reference",
     "spec",
@@ -225,17 +228,21 @@ def unlisted_remotes(vault: Path, _embedder: Embedder) -> list[Finding]:
     Running a project command in such a checkout adds a remote no other project lists, so
     this covers the checkouts no command has visited since the remote was added. A remote
     another project lists is never added, and the person decides which project keeps it.
+    An excluded checkout is skipped, since no command adds its remotes.
     """
     try:
         projects = registry.load(vault)
     except (registry.RegistryError, roots.RootsError):
         # dead_projects reports an unreadable registry.
         return []
+    excluded = exclusions.load()
     findings: list[Finding] = []
     for slug, project in sorted(projects.items()):
         if not project.root_exists:
             continue
         context = gitinfo.git_context(Path(project.root))
+        if excluded.match(target=Path(project.root), repo_root=context.repo_root) is not None:
+            continue
         # A root registered outside git can sit inside another repository, whose remotes
         # resolve never adds to this project, so reporting them would never clear.
         if context.repo_root != Path(project.root).resolve():
@@ -271,6 +278,42 @@ def unlisted_remotes(vault: Path, _embedder: Embedder) -> list[Finding]:
         findings.extend(
             Finding(check="project", path=slug, message=message, project=slug)
             for message in messages
+        )
+    return findings
+
+
+def excluded_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
+    """Report projects whose folder the person excluded, and faults in the exclude list.
+
+    Excluding a registered folder stops its sessions but deletes nothing, so its pages stay
+    in the vault until the person removes the project.
+    """
+    excluded = exclusions.load()
+    findings = [Finding(check="exclude", path="", message=problem) for problem in excluded.problems]
+    try:
+        projects = registry.load(vault)
+    except (registry.RegistryError, roots.RootsError):
+        # dead_projects reports an unreadable registry.
+        return findings
+    for slug, project in sorted(projects.items()):
+        if not project.root_exists:
+            continue
+        root = Path(project.root)
+        entry = excluded.match(target=root, repo_root=gitinfo.git_context(root).repo_root)
+        if entry is None:
+            continue
+        findings.append(
+            Finding(
+                check="exclude",
+                path=project.root,
+                message=(
+                    f"excluded by {entry!r} in {exclusions.EXCLUDE_KEY} of {config.CONFIG_FILE}, "
+                    "but still registered; to delete its pages for every machine that shares "
+                    f"the vault, run: sessionmemory project remove {slug}; to keep using it, "
+                    "delete the entry"
+                ),
+                project=slug,
+            )
         )
     return findings
 
@@ -897,6 +940,7 @@ CHECKS: tuple[Callable[[Path, Embedder], list[Finding]], ...] = (
     unquoted_datetimes,
     dead_projects,
     unlisted_remotes,
+    excluded_projects,
     ticked_backlog_lines,
     dangling_references,
     spec_statuses,

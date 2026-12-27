@@ -195,6 +195,8 @@ finding is a suggestion, and the command always exits 0.
 | `project`     | A checkout has a remote another project lists           | Ask which project keeps it; remove it from the other (git or registry).    |
 | `project`     | A checkout shares no remote with its project's entry    | Ask: moved host (add remote to entry) or other repo (drop root, register). |
 | `registry`    | `registry.toml` or `roots.toml` cannot be read          | Fix the named file by hand. Every other command fails until then.          |
+| `exclude`     | A registered project's folder is on the exclude list    | Ask: remove the project from every machine, or drop the entry? Never choose. |
+| `exclude`     | An entry in the exclude list cannot be used             | Ask what the entry was meant to be. No folder registers until it is fixed. |
 | `backlog`     | A backlog line is ticked `- [x]`                        | Delete the line and its detail.                                            |
 | `reference`   | A file names a vault file that does not exist           | Correct the name, write the missing file, or remove the mention.           |
 | `spec`        | A spec's `status` or `superseded_by` is not usable      | Set a valid status, or name the real replacement spec.                     |

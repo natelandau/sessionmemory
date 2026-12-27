@@ -228,9 +228,9 @@ that cannot be used.
 
 `project`, like every command that works with the current project, adds the checkout's
 git remotes that the project's registry entry does not list. It never removes a remote,
-and it never adds a remote that another project lists or a remote of an excluded folder. If the entry lists remotes and
-the checkout shares none of them, it adds nothing, and `sessionmemory doctor` reports the
-checkout. If the registry cannot be written, the command still runs and prints a warning,
+and it never adds a remote that another project lists or a remote of an excluded folder.
+If the entry lists remotes and the checkout shares none of them, it adds nothing, and
+`sessionmemory doctor` reports the checkout. If the registry cannot be written, the command still runs and prints a warning,
 and the next command tries again.
 
 `project mark-reviewed` stores `reviewed = "YYYY-MM-DD"` on the project's entry in
@@ -307,7 +307,8 @@ The command refuses, and changes nothing, in these cases:
 If the folder delete fails after these checks, the command exits 1 and names the folder.
 The project is then already out of the registry, so delete the folder by hand.
 
-If the checkout still exists, the command warns before it removes the project. The
+If the checkout still exists and is not on your
+[exclude list](plugin.md#excluding-folders), the command warns before it removes the project. The
 plugin registers any unregistered git repository with a remote at session start, so a
 session opened in that checkout creates the project again, empty:
 

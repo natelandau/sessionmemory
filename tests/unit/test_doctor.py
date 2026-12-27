@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from sessionmemory.lib import doctor, field, fieldindex, machinepaths, registry, roots
+from sessionmemory.lib import config, doctor, field, fieldindex, machinepaths, registry, roots
 from sessionmemory.lib.embed import StubEmbedder
 
 NOW = "2026-09-01T14:03:11Z"
@@ -208,6 +208,66 @@ def test_unlisted_remotes_reports_a_remote_the_registry_lacks(tmp_path):
 
     assert [(f.check, f.path) for f in findings] == [("project", "ledger-cli")]
     assert "github.com/example/ledger-cli" in findings[0].message
+
+
+def test_unlisted_remotes_skips_an_excluded_checkout(tmp_path, write_exclude):
+    """Say nothing about remotes no command will add, or the finding could never clear."""
+    checkout = _checkout_with_origin(
+        tmp_path, "ledger-cli", "https://github.com/example/ledger-cli.git"
+    )
+    registry.save(
+        tmp_path,
+        {"ledger-cli": registry.Project(slug="ledger-cli", remotes=(), root=str(checkout))},
+    )
+    write_exclude(str(checkout))
+
+    assert doctor.unlisted_remotes(tmp_path, StubEmbedder()) == []
+
+
+def _register_folder(vault, folder: Path) -> None:
+    folder.mkdir()
+    registry.save(
+        vault, {"ledger-cli": registry.Project(slug="ledger-cli", remotes=(), root=str(folder))}
+    )
+
+
+def test_excluded_projects_reports_a_registered_excluded_folder(tmp_path, write_exclude):
+    """Report a project whose folder is excluded, with the command that removes it."""
+    folder = tmp_path / "ledger-cli"
+    _register_folder(tmp_path, folder)
+    entry = f"{tmp_path}/**"
+    write_exclude(entry)
+
+    findings = doctor.excluded_projects(tmp_path, StubEmbedder())
+
+    assert [(f.check, f.project, f.path) for f in findings] == [
+        ("exclude", "ledger-cli", str(folder))
+    ]
+    assert repr(entry) in findings[0].message
+    assert "sessionmemory project remove ledger-cli" in findings[0].message
+
+
+def test_excluded_projects_ignores_a_project_with_no_root_here(
+    tmp_path, write_exclude, switch_machine
+):
+    """Say nothing about a project this machine has no checkout of."""
+    _register_folder(tmp_path, tmp_path / "ledger-cli")
+    write_exclude(f"{tmp_path}/**")
+    switch_machine()
+
+    assert doctor.excluded_projects(tmp_path, StubEmbedder()) == []
+
+
+def test_excluded_projects_reports_each_list_problem(tmp_path, write_exclude):
+    """Report every faulty entry against the settings file, not against a project."""
+    write_exclude("relative", "/a/*/b")
+
+    findings = doctor.excluded_projects(tmp_path, StubEmbedder())
+
+    assert [(f.check, f.project) for f in findings] == [("exclude", "")] * 2
+    assert all(str(config.CONFIG_FILE) in f.message for f in findings)
+    assert "'relative'" in findings[0].message
+    assert "'/a/*/b'" in findings[1].message
 
 
 def test_unlisted_remotes_reports_a_remote_another_project_owns(tmp_path):

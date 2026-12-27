@@ -341,7 +341,11 @@ def _remove_project(vault: Path, slug: str, *, yes: bool) -> projectremoval.Proj
         Exit: When the removal is refused, declined, or fails to finish.
     """
     removal = projectremoval.prepare(vault=vault, slug=slug, cwd=Path.cwd())
-    if removal.root_exists:
+    # A session in an excluded checkout registers nothing, so there is nothing to warn of.
+    if (
+        removal.root_exists
+        and exclusions.load().match(target=Path(removal.root), repo_root=None) is None
+    ):
         pp.warning(
             f"the checkout {removal.root} still exists",
             details=[

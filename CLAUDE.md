@@ -149,6 +149,11 @@ never let it write an index ours reads: its Ollama vectors need not match fastem
   one table per vault. `registry.toml` syncs between machines, so it never holds a root:
   `registry.load` fills `Project.root` from `roots.toml`, and `registry.save` writes it
   there.
+- `lib/exclusions.py` owns the `[projects] exclude` list and the match. The hooks never read
+  the list; they take `excluded` and `exclude_problems` from `project --json`. The list is
+  read only from `~/.claude/sessionmemory.toml`. Never write an excluded folder's path or
+  remote to the vault, which syncs. A fault in the list stops every registration, since the
+  faulty entry can be the one that covers the folder.
 - `specs/` is indexed but is not a field. `plans/`, `runbooks/`, `reference/`, `local/`,
   and `backlog.md` are never indexed. There is no cross-project read.
 
