@@ -188,8 +188,9 @@ project, chosen by `--cwd`, a directory inside that project's checkout. Run
 ## Doctor findings and their fixes
 
 `sessionmemory doctor --json` prints a list of findings, each with `check`, `path`,
-`message`, and `project`. `project` is empty for a finding about the vault itself. Every
-finding is a suggestion, and the command always exits 0.
+`message`, and `project`. `path` is empty for a finding that names no file, and `project`
+is empty for a finding about the vault itself. Every finding is a suggestion, and the
+command always exits 0.
 
 | Check         | What is wrong                                           | Fix                                                                        |
 | ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- |

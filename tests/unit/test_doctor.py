@@ -148,7 +148,7 @@ def test_dead_projects_reports_a_registered_root_that_is_gone(tmp_path):
 
     findings = doctor.dead_projects(tmp_path, StubEmbedder())
 
-    assert [f.path for f in findings] == ["gone"]
+    assert [(f.project, f.path) for f in findings] == [("gone", "")]
 
 
 def test_dead_projects_ignores_a_project_with_no_root_here(tmp_path, switch_machine):
@@ -206,7 +206,7 @@ def test_unlisted_remotes_reports_a_remote_the_registry_lacks(tmp_path):
 
     findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
 
-    assert [(f.check, f.path) for f in findings] == [("project", "ledger-cli")]
+    assert [(f.check, f.project, f.path) for f in findings] == [("project", "ledger-cli", "")]
     assert "github.com/example/ledger-cli" in findings[0].message
 
 
@@ -301,7 +301,7 @@ def test_unlisted_remotes_reports_a_remote_another_project_owns(tmp_path):
 
     findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
 
-    assert [f.path for f in findings] == ["ledger-cli"]
+    assert [f.project for f in findings] == ["ledger-cli"]
     assert "'other'" in findings[0].message
 
 
@@ -321,7 +321,7 @@ def test_unlisted_remotes_reports_a_checkout_that_shares_no_listed_remote(tmp_pa
 
     findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
 
-    assert [f.path for f in findings] == ["ledger-cli"]
+    assert [f.project for f in findings] == ["ledger-cli"]
     assert "github.com/example/ledger-cli" in findings[0].message
     assert "gitea.lan/example/ledger-cli" in findings[0].message
 
@@ -865,16 +865,18 @@ def test_local_reports_an_unignored_foreign_link(tmp_path):
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
-def test_local_skips_an_unreadable_vault_copy(tmp_path):
-    """Verify a vault copy that cannot be read is skipped rather than crashing doctor."""
+def test_local_reports_an_unreadable_vault_copy_once(tmp_path):
+    """Verify a vault copy that cannot be read is one finding rather than crashing doctor."""
     vault = tmp_path / "vault"
     vault.mkdir()
     copy = _local_project(vault, tmp_path / "repo", "see @docs/a.md\n")
     copy.chmod(0)
     try:
-        assert doctor.local_instructions(vault, StubEmbedder()) == []
+        findings = doctor.local_instructions(vault, StubEmbedder())
     finally:
         copy.chmod(0o644)
+
+    assert [(f.path, "cannot be read" in f.message) for f in findings] == [(str(copy), True)]
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
@@ -1520,7 +1522,7 @@ def test_short_path_is_relative_to_the_project_folder_in_the_vault_only(tmp_path
 
     assert short("filename", str(page), "alpha") == "learnings/Bad.md"
     assert short("local", str(checkout), "alpha") == str(checkout)
-    assert short("project", "gone", "gone") == ""
+    assert short("project", "", "gone") == ""
     assert short("registry", "", "") == ""
     assert short("doctor", str(vault), "") == str(vault)
 
@@ -1561,10 +1563,11 @@ def test_doctor_reports_another_machines_home(tmp_path, monkeypatch):
         found = machinepaths.ForeignHome(line=line, path=home)
         return doctor.foreign_home_message(label=label, found=found, remedy=remedy)
 
-    findings = doctor.foreign_home_paths(vault, StubEmbedder())
+    findings = doctor.local_instructions(vault, StubEmbedder())
 
     linked, rule = doctor.LINKED_HOME_REMEDY, doctor.SETTINGS_HOME_REMEDY
-    assert [(f.check, f.path, f.message) for f in findings] == [
+    homes = [f for f in findings if "/Users/" in f.message]
+    assert [(f.check, f.path, f.message) for f in homes] == [
         (
             "local",
             str(local / "CLAUDE.local.md"),
@@ -1588,7 +1591,7 @@ def test_doctor_home_check_reports_an_unreadable_file(tmp_path, monkeypatch):
     rule.chmod(0)
 
     try:
-        findings = doctor.foreign_home_paths(vault, StubEmbedder())
+        findings = doctor.local_instructions(vault, StubEmbedder())
     finally:
         rule.chmod(0o644)
 
@@ -1606,7 +1609,9 @@ def test_doctor_home_paths_it_leaves_alone(tmp_path, monkeypatch):
     (skill / "big.txt").write_text("/Users/sam\n" + "x" * 1_000_000, encoding="utf-8")
     (skill / "blob.bin").write_bytes(b"\xff/Users/sam")
 
-    assert doctor.foreign_home_paths(vault, StubEmbedder()) == []
+    findings = doctor.local_instructions(vault, StubEmbedder())
+
+    assert [f for f in findings if "/Users/" in f.message] == []
 
 
 def test_doctor_home_check_without_a_checkout_scans_the_vault(tmp_path, monkeypatch):
@@ -1614,7 +1619,7 @@ def test_doctor_home_check_without_a_checkout_scans_the_vault(tmp_path, monkeypa
     vault, root = _home_paths_project(tmp_path, monkeypatch, "see /Users/sam/notes\n")
     shutil.rmtree(root)
 
-    findings = doctor.foreign_home_paths(vault, StubEmbedder())
+    findings = doctor.local_instructions(vault, StubEmbedder())
 
     assert [f.path for f in findings] == [
         str(vault / "projects" / "demo" / "local" / "CLAUDE.local.md")
@@ -1629,7 +1634,7 @@ def test_doctor_home_check_reports_an_unreadable_project_and_goes_on(tmp_path, m
     locked.chmod(0)
 
     try:
-        findings = doctor.foreign_home_paths(vault, StubEmbedder())
+        findings = doctor.local_instructions(vault, StubEmbedder())
     finally:
         locked.chmod(0o755)
 

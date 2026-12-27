@@ -1933,7 +1933,7 @@ It is printed only when there are findings, and never with `--json`.
 [
   {
     "check": "project",
-    "path": "old-service",
+    "path": "",
     "message": "root ~/repos/old-service does not exist",
     "project": "old-service"
   }
