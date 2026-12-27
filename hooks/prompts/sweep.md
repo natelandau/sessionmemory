@@ -94,7 +94,9 @@ ones.
 A session can be swept again after a person deleted a page it wrote. For each
 remaining candidate, run `git log --oneline -S"<distinctive term>" -- learnings/` in
 this project's folder. If it prints a commit and no page in `learnings/` holds the
-fact, someone removed it: drop the candidate.
+fact, read what was removed: `git log -p -S"<distinctive term>" -- learnings/`. Drop the
+candidate only when a removed page stated the same fact. A page that only mentions the
+term is not a match.
 
 For each candidate that survives and passes ALL THREE gates:
 
@@ -141,8 +143,9 @@ hold work that was finished or declined later. Before adding an item:
 - Search the code in `{{repo}}` and `git -C {{repo}} log --oneline` for the work. If it
   is done, do not add the item.
 - Run `git log --oneline -S"<distinctive term>" -- backlog.md` in this project's folder.
-  If it prints a commit and `backlog.md` no longer holds the item, someone removed it:
-  do not add it again.
+  If it prints a commit and `backlog.md` no longer holds the item, read what was removed:
+  `git log -p -S"<distinctive term>" -- backlog.md`. Leave the item out only when a removed
+  item was the same work. An item that only mentions the term is not a match.
 
 Keep the title to one short sentence. The detail is optional; drop `--detail-file -`
 and the heredoc when there is none. Use it for the context a later session needs to
