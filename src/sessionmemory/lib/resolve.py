@@ -26,6 +26,11 @@ which remotes are safe to add; a checkout that shares none of the entry's remote
 nothing, and `doctor` reports it. This is the one write `resolve` makes
 to the vault, and it happens only when a remote is missing. A failed save is reported in
 the result rather than raised, so the command that asked still runs.
+
+A folder on the person's exclude list still resolves, so its pages can be read by hand
+before the project is removed. It records no root and adds no remote, since a remote
+would publish the excluded repository's address through the synced registry. A fault in
+the list holds these writes back for every folder.
 """
 
 from __future__ import annotations
@@ -33,7 +38,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
-from sessionmemory.lib import registry
+from sessionmemory.lib import exclusions, registry
 from sessionmemory.lib.gitinfo import git_context
 
 if TYPE_CHECKING:
@@ -51,6 +56,8 @@ class Resolution:
     remote is what identifies a repository as the same project on every machine.
     `remotes_not_saved` is a message for the person when the project's new remotes could
     not be written to the registry, and empty otherwise.
+    `excluded_by` is the exclude-list entry that covers the directory, registered or not,
+    and `exclude_problems` holds one line for each fault in that list.
     """
 
     slug: str | None
@@ -62,6 +69,8 @@ class Resolution:
     matched_by: MatchKey | None = None
     remotes: tuple[str, ...] = ()
     remotes_not_saved: str = ""
+    excluded_by: str | None = None
+    exclude_problems: tuple[str, ...] = ()
 
 
 def resolve(vault: Path, cwd: Path) -> Resolution:
@@ -76,11 +85,16 @@ def resolve(vault: Path, cwd: Path) -> Resolution:
     """
     context = git_context(cwd)
     projects = registry.load(vault)
+    excluded = exclusions.load()
+    excluded_by = excluded.match(target=cwd, repo_root=context.repo_root)
+    # A faulty entry can be the one meant to cover this checkout.
+    can_record = excluded_by is None and not excluded.problems
 
     found = registry.find_by_remote(projects, context.remotes)
     matched_by: MatchKey | None = "remote" if found is not None else None
     if found is not None and not found.root_exists and context.repo_root is not None:
-        registry.record_roots(vault=vault, recorded={found.slug: str(context.repo_root)})
+        if can_record:
+            registry.record_roots(vault=vault, recorded={found.slug: str(context.repo_root)})
         found = replace(found, root=str(context.repo_root))
 
     if found is None and context.repo_root is not None:
@@ -100,11 +114,15 @@ def resolve(vault: Path, cwd: Path) -> Resolution:
             worktree_root=context.worktree_root,
             is_worktree=context.is_worktree,
             remotes=tuple(context.remotes),
+            excluded_by=excluded_by,
+            exclude_problems=excluded.problems,
         )
 
-    found, remotes_not_saved = _add_new_remotes(
-        vault=vault, projects=projects, found=found, remotes=context.remotes
-    )
+    remotes_not_saved = ""
+    if can_record:
+        found, remotes_not_saved = _add_new_remotes(
+            vault=vault, projects=projects, found=found, remotes=context.remotes
+        )
     return Resolution(
         slug=found.slug,
         registered=True,
@@ -115,6 +133,8 @@ def resolve(vault: Path, cwd: Path) -> Resolution:
         matched_by=matched_by,
         remotes=tuple(context.remotes),
         remotes_not_saved=remotes_not_saved,
+        excluded_by=excluded_by,
+        exclude_problems=excluded.problems,
     )
 
 

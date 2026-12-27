@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from sessionmemory.lib import registry, roots
+from sessionmemory.lib import exclusions, registry, roots
 from sessionmemory.lib.registration import (
     Candidate,
     RegistrationError,
@@ -52,6 +52,22 @@ def test_candidate_refuses_a_missing_directory(tmp_path):
     """Verify a path that is not a directory is never registered."""
     with pytest.raises(RegistrationError, match="is not a directory"):
         candidate(tmp_path / "absent")
+
+
+def test_candidate_refuses_an_excluded_folder(tmp_path, write_exclude):
+    """Verify an excluded folder is refused with the entry that matched."""
+    write_exclude(str(tmp_path))
+    with pytest.raises(RegistrationError) as caught:
+        candidate(tmp_path)
+    assert caught.value.message == exclusions.excluded_message(tmp_path, str(tmp_path))
+
+
+def test_candidate_refuses_every_folder_while_the_list_has_a_problem(tmp_path, write_exclude):
+    """Verify a list that cannot be trusted stops registration and names its fault."""
+    write_exclude("relative/path")
+    with pytest.raises(RegistrationError) as caught:
+        candidate(tmp_path)
+    assert caught.value.details == list(exclusions.load().problems)
 
 
 def test_record_files_the_project_and_creates_its_fields(vault, tmp_path):

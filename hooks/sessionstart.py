@@ -50,15 +50,20 @@ made at this start is not loaded. The hook injects `CLAUDE.local.md`'s content i
 on the start that created its link; a newly linked skill or rule is only named, since its
 body would cost context the session may never use.
 
+A folder on the person's exclude list is never registered and gets no memory, no local
+links, and no notice of failed sweeps. The handoff, the vault commit, and the sync still
+run, since none of them belongs to that folder's memory.
+
 No-ops when running inside the headless sweep agent. When no vault is reachable it
 injects a hint saying so, since every hook fails open and the session would otherwise
 learn nothing. Fail-open: any error exits 0 rather than wedging session start.
 
-The hook's timeout budgets its worst case: `Store.for_cwd` 5s, `head_commit` 5s, two
-`VaultCLI.discover` handshakes 10s, the vault commit 45s (nine git calls at 5s),
+The hook's timeout budgets its worst case: `Store.for_cwd` 5s, `head_commit` 5s, the
+`VaultCLI.discover` handshake 5s, the vault commit 45s (nine git calls at 5s),
 the vault sync 130s (sixteen local git calls at 5s, a rebase at 20s, a fetch and a push
 at 15s each), `VaultCLI.resolve` 5s, `VaultCLI.register` 5s, `VaultCLI.inject` 25s,
-`VaultCLI.sync_local` 5s, 235s in all; the timeout is 240 to stay ahead of that sum.
+`VaultCLI.sync_local` 5s, `_opened_in_excluded_folder` 5s, 235s in all; the timeout is
+240 to stay ahead of that sum.
 Raising any of those numbers means raising it.
 
 Every decision the hook makes is one line in the shared hooks log, and a crash is
@@ -82,7 +87,7 @@ HOOKS_ROOT = Path(__file__).resolve().parent
 if str(HOOKS_ROOT) not in sys.path:  # pragma: no cover - conftest.py always adds it first
     sys.path.insert(0, str(HOOKS_ROOT))
 
-from sessionhooks import log, shape  # noqa: E402
+from sessionhooks import excluded_sessions, log, shape  # noqa: E402
 from sessionhooks.config import sweeps_off  # noqa: E402
 from sessionhooks.failed_sweeps import FailedSweeps  # noqa: E402
 from sessionhooks.failed_sweeps import notice as failed_sweep_notice  # noqa: E402
@@ -93,10 +98,11 @@ from sessionhooks.locks import any_in_progress  # noqa: E402
 from sessionhooks.store import head_commit  # noqa: E402
 from sessionhooks.sync import sync_vault  # noqa: E402
 from sessionhooks.transcript import ENTRYPOINT_ENV, HEADLESS_ENTRYPOINT  # noqa: E402
-from sessionhooks.vaultcli import VaultCLI  # noqa: E402
+from sessionhooks.vaultcli import EXCLUDED_REASON, RESOLVE_TIMEOUT, VaultCLI  # noqa: E402
 
 if TYPE_CHECKING:
     import logging
+    from collections.abc import Mapping
 
     from sessionhooks.config import SessionMemoryConfig
     from sessionhooks.store import Store
@@ -116,6 +122,11 @@ LOCAL_LINKED_NOTE = (
     "This checkout's CLAUDE.local.md was linked from the vault during this session start, "
     "so Claude Code did not load it for this session. It loads on its own from the next "
     "session. Its content follows."
+)
+
+EXCLUDE_PROBLEMS_NOTE = (
+    "This project is not registered with the vault, and no folder can be registered until "
+    "the person corrects their exclude list. Tell them:"
 )
 
 LOCAL_PENDING_NOTE = (
@@ -211,24 +222,32 @@ def _record_session_state(store: Store, *, payload: dict[str, Any], cwd: Path) -
 
 
 def _memory_block(
-    cfg: SessionMemoryConfig, *, cwd: Path, notes: list[str] | None = None
+    cfg: SessionMemoryConfig,
+    *,
+    cwd: Path,
+    vault: VaultCLI | None,
+    resolution: dict[str, Any] | None,
+    notes: list[str] | None = None,
 ) -> str | None:
     """The project's memory block, a hint about why there is none, or None when inject is off.
 
+    `resolution` is what `vault.resolve` answered for `cwd`, None when it could not.
     `notes` collects one clause for the log naming what happened, when the caller wants it.
     """
     notes = notes if notes is not None else []
     if not cfg.inject_enabled:
         notes.append("inject off")
         return None
-    vault = VaultCLI.discover(env=os.environ, configured=cfg.vault_root)
     if vault is None:
         notes.append("no memory: no vault")
         return NO_VAULT_HINT
-    resolution = vault.resolve(cwd=cwd, env=os.environ)
     registered = resolution is not None and resolution.get("registered") is True
     slug: str | None = None
     if not registered:
+        faults = _problems_block(resolution, key="exclude_problems", note=EXCLUDE_PROBLEMS_NOTE)
+        if faults:
+            notes.append("unregistered: exclude list has a fault")
+            return faults[0]
         # A slug is permanent, so only a git working tree with a remote is registered
         # unattended: a remote is the one thing that shows it is not a project another
         # machine registered under another folder name. Every other refusal belongs to
@@ -429,6 +448,40 @@ def _commit_and_sync(
     return synced.notice
 
 
+def _opened_in_excluded_folder(
+    vault: VaultCLI | None, *, cwd: Path, env: Mapping[str, str]
+) -> bool:
+    """Whether the session was opened in an excluded folder and has since moved to `cwd`.
+
+    A compaction starts the hook again in whatever folder the session has reached, and
+    `CLAUDE_PROJECT_DIR` still names the one it was opened in.
+    """
+    opened = env.get("CLAUDE_PROJECT_DIR")
+    if vault is None or not opened or Path(opened) == cwd:
+        return False
+    lookup = vault.project_lookup(cwd=Path(opened), env=env, timeout=RESOLVE_TIMEOUT)
+    return lookup.reason == EXCLUDED_REASON
+
+
+def _memory_and_local_blocks(
+    cfg: SessionMemoryConfig,
+    *,
+    cwd: Path,
+    vault: VaultCLI | None,
+    resolution: dict[str, Any] | None,
+    clauses: list[str],
+    log: logging.Logger,
+) -> list[str]:
+    """The project's memory, then its local entries, so one registered here can link."""
+    memory = _memory_block(cfg, cwd=cwd, vault=vault, resolution=resolution, notes=clauses)
+    if vault is not None and resolution is None:
+        # The folder can be an excluded one, whose checkout must receive no links.
+        clauses.append("local skipped: project unresolved")
+        return [memory] if memory else []
+    local = _local_block(vault, cfg, cwd=cwd, clauses=clauses, log=log)
+    return [memory, *local] if memory else local
+
+
 def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot see it
     payload: dict[str, Any],
     cfg: SessionMemoryConfig,
@@ -456,6 +509,10 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
         return  # resume with everything off: nothing left to do
 
     blocks: list[str] = []
+    resolution = vault.resolve(cwd=cwd, env=os.environ) if vault is not None else None
+    excluded = (
+        resolution is not None and resolution.get("excluded") is True
+    ) or _opened_in_excluded_folder(vault, cwd=cwd, env=os.environ)
 
     # Handoff first (freshest, most task-specific) and independent of inject config,
     # since the user explicitly created it. Read now, delete only after a clean emit.
@@ -478,6 +535,7 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
     # reads its session.
     show_failed_sweeps = (
         cfg.sweep_enabled
+        and not excluded
         and not sweeps_off(os.environ)
         and os.environ.get(ENTRYPOINT_ENV) != HEADLESS_ENTRYPOINT
     )
@@ -486,12 +544,15 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
         blocks.append(failed_sweep_notice(unannounced, root=store.root))
         clauses.append(f"failed sweeps shown: {len(unannounced)}")
 
-    memory = _memory_block(cfg, cwd=cwd, notes=clauses)
-    if memory:
-        blocks.append(memory)
-
-    # After the memory block so a project registered at this start can link.
-    blocks.extend(_local_block(vault, cfg, cwd=cwd, clauses=clauses, log=log))
+    if excluded:
+        clauses.append("excluded")
+        excluded_sessions.record(str(payload.get("session_id") or ""), env=os.environ)
+    else:
+        blocks.extend(
+            _memory_and_local_blocks(
+                cfg, cwd=cwd, vault=vault, resolution=resolution, clauses=clauses, log=log
+            )
+        )
 
     log.info("started (%s)", ", ".join(clauses))
 

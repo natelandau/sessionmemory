@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from sessionhooks import excluded_sessions  # ty: ignore[unresolved-import]
 from sessionhooks import guard as guard_mod  # ty: ignore[unresolved-import]
 from sessionhooks import locks as locks_mod  # ty: ignore[unresolved-import]
 from sessionhooks import sweep as sweep_mod  # ty: ignore[unresolved-import]
@@ -24,7 +25,11 @@ from sessionhooks.runner import LOG_TITLE_ENV, RunResult  # ty: ignore[unresolve
 from sessionhooks.snapshot import Changes  # ty: ignore[unresolved-import]
 from sessionhooks.store import LOCK_NAME, Store, state_root  # ty: ignore[unresolved-import]
 from sessionhooks.sweep import Sweep, SweepJob, Target  # ty: ignore[unresolved-import]
-from sessionhooks.vaultcli import WORKER_CLI_TIMEOUT, Lookup  # ty: ignore[unresolved-import]
+from sessionhooks.vaultcli import (  # ty: ignore[unresolved-import]
+    EXCLUDED_REASON,
+    WORKER_CLI_TIMEOUT,
+    Lookup,
+)
 
 from sessionmemory.lib.frontmatter import serialize
 from tests._env import clean_environ
@@ -1474,6 +1479,26 @@ def test_prepare_uses_the_threaded_env_not_a_fresh_os_environ_read(tmp_path: Pat
     assert vault.seen_env.get("SESSIONMEMORY_TEST_MARKER") == "threaded"
 
 
+def test_prepare_skips_when_the_opening_folder_cannot_be_checked(tmp_path: Path) -> None:
+    """Verify an unanswered exclusion check stops the sweep rather than risking a private one."""
+
+    # Given a session that moved, and a CLI that times out on the folder it was opened in
+    class _SlowVault(_FakeVault):
+        def project_lookup(self, *, cwd: Path, env: dict, timeout: int) -> Lookup:
+            if cwd.name == "opened":
+                return Lookup(None, "project timed out after 120s")
+            return super().project_lookup(cwd=cwd, env=env, timeout=timeout)
+
+    vault = _SlowVault(_target_at(tmp_path / "vault"))
+    sweep = Sweep(store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]), vault)
+    job = SweepJob(
+        window=[], cwd=str(tmp_path), session_id="", opening_folder=str(tmp_path / "opened")
+    )
+
+    # When preparing / Then the sweep is skipped with that reason
+    assert sweep._prepare(job) == "project timed out after 120s"
+
+
 def test_prepare_returns_the_lookup_reason_for_an_unregistered_project(tmp_path: Path) -> None:
     """Verify _prepare skips a project the vault cannot resolve, naming why."""
 
@@ -1489,6 +1514,55 @@ def test_prepare_returns_the_lookup_reason_for_an_unregistered_project(tmp_path:
 
     # When preparing / Then the reason is returned
     assert sweep._prepare(job) == "project not registered"
+
+
+def test_a_session_that_left_an_excluded_folder_is_not_swept(tmp_path: Path) -> None:
+    """Verify exclusion follows the folder a session was opened in, not the one it ended in."""
+    private = tmp_path / "private"
+
+    class _ExcludingVault(_FakeVault):
+        def project_lookup(self, *, cwd: Path, env: dict, timeout: int) -> Lookup:
+            if cwd == private:
+                return Lookup(None, EXCLUDED_REASON)
+            return super().project_lookup(cwd=cwd, env=env, timeout=timeout)
+
+    # Given a session opened in an excluded folder that ended in another project
+    first, *later = _meaningful(6)
+    entries = [
+        {**first, "cwd": str(private)},
+        *({**entry, "cwd": str(tmp_path)} for entry in later),
+    ]
+    t_file = tmp_path / "moved.jsonl"
+    _write_transcript(t_file, entries)
+    vault = _ExcludingVault(_target_at(tmp_path / "vault"))
+    config = SessionMemoryConfig(min_exchanges=5)
+    sweep = Sweep(store_at(tmp_path), config, _FakeRunner([]), vault)
+    job = sweep._gate({"cwd": str(tmp_path), "transcript_path": str(t_file)})
+    assert job is not None
+
+    # When preparing / Then nothing is written into the project it ended in
+    assert sweep._prepare(job) == EXCLUDED_REASON
+
+
+@pytest.mark.parametrize(
+    ("folder_exists", "expected"), [(False, EXCLUDED_REASON), (True, None)], ids=["gone", "present"]
+)
+def test_an_excluded_session_is_remembered_once_its_folder_is_gone(
+    tmp_path: Path, folder_exists: bool, expected: str | None
+) -> None:
+    """Verify a deleted worktree stays excluded, and a folder still there follows today's list."""
+    # Given a session recorded as excluded, whose folder the CLI no longer matches
+    env = {"XDG_STATE_HOME": str(tmp_path / "state")}
+    opened = tmp_path / "worktree"
+    if folder_exists:
+        opened.mkdir()
+    excluded_sessions.record("moved-1", env=env)
+    vault = _FakeVault(_target_at(tmp_path / "vault"))
+    sweep = Sweep(store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]), vault, env=env)
+    job = SweepJob(window=[], cwd=str(tmp_path), session_id="moved-1", opening_folder=str(opened))
+    # When preparing / Then only the folder that is gone relies on the record
+    prepared = sweep._prepare(job)
+    assert (prepared if isinstance(prepared, str) else None) == expected
 
 
 def test_prepare_names_the_first_missing_key_when_the_paths_are_incomplete(tmp_path: Path) -> None:

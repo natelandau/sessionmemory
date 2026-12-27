@@ -16,7 +16,7 @@ import shlex
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sessionmemory.lib import paths, registry
+from sessionmemory.lib import config, exclusions, paths, registry
 from sessionmemory.lib.gitinfo import git_context
 from sessionmemory.lib.ids import slugify
 
@@ -72,7 +72,8 @@ def candidate(target: Path) -> Candidate:
 
     Raises:
         RegistrationError: When the target is not an existing directory, git could not
-            tell whether it is a repository, or it is a bare repository.
+            tell whether it is a repository, it is a bare repository, the person
+            excluded it, or the exclude list has a fault.
     """
     # A mistyped --cwd is the one accident registration must not accept.
     if not target.is_dir():
@@ -98,6 +99,15 @@ def candidate(target: Path) -> Candidate:
     if context.is_bare:
         msg = f"{target} is a bare repository"
         raise RegistrationError(msg, ["register a working checkout instead"])
+
+    excluded = exclusions.load()
+    entry = excluded.match(target=target, repo_root=context.repo_root)
+    if entry is not None:
+        raise RegistrationError(exclusions.excluded_message(target=target, entry=entry))
+    # A faulty entry can be the one meant to cover this folder, and nothing can tell.
+    if excluded.problems:
+        msg = f"no folder can be registered until {config.CONFIG_FILE} is corrected"
+        raise RegistrationError(msg, list(excluded.problems))
 
     # A directory outside git has no remote and no repository root, so the directory
     # itself is the only key it can be registered and resolved under.

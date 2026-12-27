@@ -21,9 +21,10 @@ from sessionmemory.commands._common import (
     resolve_or_exit,
     target_dir,
 )
+from sessionmemory.lib import exclusions, projectremoval, registration, registry
 from sessionmemory.lib import paths as paths_lib
-from sessionmemory.lib import projectremoval, registration, registry
 from sessionmemory.lib.config import today
+from sessionmemory.lib.gitinfo import git_context
 
 if TYPE_CHECKING:
     from sessionmemory.lib.resolve import Resolution
@@ -94,6 +95,8 @@ def _report(
                 "project_dir": project_paths.get("project_dir"),
                 "paths": project_paths,
                 "remotes": list(result.remotes),
+                "excluded": result.excluded_by is not None,
+                "exclude_problems": list(result.exclude_problems),
                 **({"connected": connected} if connected is not None else {}),
             }
         )
@@ -103,6 +106,8 @@ def _report(
         # about can sit below the root the registry records, which is the one shown.
         root = result.project.root if result.project else target
         pp.success(headline, details=[f"root: {root}"])
+    elif result.excluded_by is not None:
+        pp.error(exclusions.excluded_message(target=target, entry=result.excluded_by))
     else:
         pp.error(
             f"{target} is not a registered project",
@@ -337,7 +342,11 @@ def _remove_project(vault: Path, slug: str, *, yes: bool) -> projectremoval.Proj
         Exit: When the removal is refused, declined, or fails to finish.
     """
     removal = projectremoval.prepare(vault=vault, slug=slug, cwd=Path.cwd())
-    if removal.root_exists:
+    # A session in an excluded checkout registers nothing, so there is nothing to warn of.
+    root = Path(removal.root)
+    if removal.root_exists and not exclusions.load().match(
+        target=root, repo_root=git_context(root).repo_root
+    ):
         pp.warning(
             f"the checkout {removal.root} still exists",
             details=[

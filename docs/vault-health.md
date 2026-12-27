@@ -164,7 +164,9 @@ For an AI agent's help, paste the output of: sessionmemory --prompt
 
 Run the command the finding names. It adds the remote, and a clone of the repository on
 another machine then finds the project. Any command that works with the current project,
-such as `search` or `new`, adds it too.
+such as `search` or `new`, adds it too. No command adds a remote for an
+[excluded](plugin.md#excluding-folders) checkout, or for any checkout while the exclude
+list has an entry that cannot be used, and `doctor` does not report this finding then.
 
 A project's checkout shares none of the remotes that the registry lists for the project,
 for example after the repository moved to another host:
@@ -227,6 +229,40 @@ file with its full path. Each machine keeps that file outside the vault, at
 `~/.local/state/sessionmemory/roots.toml`, or under `$XDG_STATE_HOME` when that variable
 is set. Correct it by hand, or delete a line that is wrong: a git repository with a
 remote records its root again the next time a command runs in it.
+
+### `exclude`
+
+A project's folder on this machine is on your
+[exclude list](plugin.md#excluding-folders), but the project is still registered:
+
+```
+1 suggestion
+invoice-api
+  exclude  ~/repos/invoice-api
+           excluded by '~/repos/invoice-api' in [projects] exclude of
+           ~/.claude/sessionmemory.toml, but still registered; to delete its pages for
+           every machine that shares the vault, run: sessionmemory project remove
+           invoice-api; to keep using it, delete the entry
+For an AI agent's help, paste the output of: sessionmemory --prompt
+```
+
+Sessions in the folder receive no memory and are not swept, but the project's pages stay
+in the vault. The [`local`](#local) check does not read an excluded checkout.
+
+> **CAUTION:** `sessionmemory project remove` deletes the project for every machine that
+> shares the vault. If you use the project on another machine, leave it registered.
+
+The check also reports each entry in the list that cannot be used:
+
+```
+1 suggestion
+(vault)
+  exclude  ~/.claude/sessionmemory.toml: [projects] exclude entry 'repos/invoice-api' is
+           not an absolute path
+For an AI agent's help, paste the output of: sessionmemory --prompt
+```
+
+Until you correct the entry, no folder can be registered on this machine.
 
 ### `backlog`
 

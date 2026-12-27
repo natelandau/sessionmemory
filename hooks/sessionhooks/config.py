@@ -7,6 +7,9 @@ sessionmemory.toml (project wins per key). The schema is five flat tables,
 disable lists. Any read or parse error is swallowed (warned to stderr) so a
 broken config never wedges a session.
 
+The global file can also hold `[projects] exclude`. The hooks never read it: the CLI owns
+the match and reports it in `project --json`.
+
 `[vault] root` is the fallback for locating the vault when
 `$SESSIONMEMORY_VAULT` is unset. It exists because a hook does not inherit an
 interactive shell's profile, so a root exported in `.zshrc` is invisible to a

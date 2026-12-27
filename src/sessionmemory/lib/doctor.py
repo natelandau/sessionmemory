@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 from sessionmemory.lib import (
     backlog,
+    exclusions,
     field,
     fieldindex,
     gitinfo,
@@ -48,6 +49,7 @@ CheckName = Literal[
     "datetime",
     "project",
     "registry",
+    "exclude",
     "backlog",
     "reference",
     "spec",
@@ -225,17 +227,22 @@ def unlisted_remotes(vault: Path, _embedder: Embedder) -> list[Finding]:
     Running a project command in such a checkout adds a remote no other project lists, so
     this covers the checkouts no command has visited since the remote was added. A remote
     another project lists is never added, and the person decides which project keeps it.
+    An excluded checkout is skipped, since no command adds its remotes. While the exclude
+    list has a fault no command adds any, so only the remotes a person must settle are named.
     """
     try:
         projects = registry.load(vault)
     except (registry.RegistryError, roots.RootsError):
         # dead_projects reports an unreadable registry.
         return []
+    excluded = exclusions.load()
     findings: list[Finding] = []
     for slug, project in sorted(projects.items()):
         if not project.root_exists:
             continue
         context = gitinfo.git_context(Path(project.root))
+        if excluded.match(target=Path(project.root), repo_root=context.repo_root) is not None:
+            continue
         # A root registered outside git can sit inside another repository, whose remotes
         # resolve never adds to this project, so reporting them would never clear.
         if context.repo_root != Path(project.root).resolve():
@@ -249,7 +256,7 @@ def unlisted_remotes(vault: Path, _embedder: Embedder) -> list[Finding]:
                     f"{shlex.quote(project.root)}"
                 )
             ]
-            if unlisted.addable
+            if unlisted.addable and not excluded.problems
             else []
         )
         if unlisted.unconfirmed:
@@ -271,6 +278,66 @@ def unlisted_remotes(vault: Path, _embedder: Embedder) -> list[Finding]:
         findings.extend(
             Finding(check="project", path=slug, message=message, project=slug)
             for message in messages
+        )
+    return findings
+
+
+def _excluding_entry(excluded: exclusions.Exclusions, root: Path) -> str | None:
+    """Return the exclude-list entry that covers a checkout, or None.
+
+    Asking git about every checkout is slow, and most lists are empty.
+    """
+    if not excluded.entries:
+        return None
+    return excluded.match(target=root, repo_root=gitinfo.git_context(root).repo_root)
+
+
+def _included_root(
+    project: registry.Project | None, excluded: exclusions.Exclusions
+) -> Path | None:
+    """Return the checkout whose local files doctor checks, or None when there is none.
+
+    An excluded checkout is left out, since the remedies copy its files into the vault or
+    link the vault's into it.
+    """
+    if project is None or not project.root_exists:
+        return None
+    root = Path(project.root)
+    return root if _excluding_entry(excluded=excluded, root=root) is None else None
+
+
+def excluded_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
+    """Report projects whose folder the person excluded, and faults in the exclude list.
+
+    Excluding a registered folder stops its sessions but deletes nothing, so its pages stay
+    in the vault until the person removes the project.
+    """
+    excluded = exclusions.load()
+    findings = [Finding(check="exclude", path="", message=problem) for problem in excluded.problems]
+    if not excluded.entries:
+        return findings
+    try:
+        projects = registry.load(vault)
+    except (registry.RegistryError, roots.RootsError):
+        # dead_projects reports an unreadable registry.
+        return findings
+    for slug, project in sorted(projects.items()):
+        if not project.root_exists:
+            continue
+        entry = _excluding_entry(excluded=excluded, root=Path(project.root))
+        if entry is None:
+            continue
+        findings.append(
+            Finding(
+                check="exclude",
+                path=project.root,
+                message=(
+                    f"{exclusions.excluded_by_text(entry)}, but still registered; to delete "
+                    "its pages for every machine that shares the vault, run: "
+                    f"sessionmemory project remove {slug}; to keep using it, delete the entry"
+                ),
+                project=slug,
+            )
         )
     return findings
 
@@ -705,17 +772,19 @@ def local_instructions(vault: Path, _embedder: Embedder) -> list[Finding]:
     copy that git does not ignore, plus a settings copy waiting on the person or one that
     cannot be copied. Also covers `entries.toml`: a file it cannot use, a listed path with
     no vault copy, and a vault copy no entry names. And `declined.toml`: a file it cannot
-    use, and at the registered root, a declined name the checkout has no copy of.
+    use, and at the registered root, a declined name the checkout has no copy of. An
+    excluded checkout is not checked.
     """
     try:
         projects = registry.load(vault)
     except registry.RegistryError:
         # dead_projects reports an unreadable registry.
         projects = {}
+    excluded = exclusions.load()
     findings = []
     for slug in paths.iter_project_slugs(vault):
         project = projects.get(slug)
-        root = Path(project.root) if project and project.root else None
+        root = _included_root(project=project, excluded=excluded)
         findings.extend(
             replace(finding, project=slug)
             for finding in _project_local_findings(vault, slug, root, projects)
@@ -849,10 +918,11 @@ def foreign_home_paths(vault: Path, _embedder: Embedder) -> list[Finding]:
     except registry.RegistryError:
         # dead_projects reports an unreadable registry.
         projects = {}
+    excluded = exclusions.load()
     findings = []
     for slug in paths.iter_project_slugs(vault):
         project = projects.get(slug)
-        root = Path(project.root) if project and project.root else None
+        root = _included_root(project=project, excluded=excluded)
         findings.extend(
             replace(finding, project=slug)
             for finding in _project_foreign_homes(vault, slug, root, projects)
@@ -897,6 +967,7 @@ CHECKS: tuple[Callable[[Path, Embedder], list[Finding]], ...] = (
     unquoted_datetimes,
     dead_projects,
     unlisted_remotes,
+    excluded_projects,
     ticked_backlog_lines,
     dangling_references,
     spec_statuses,

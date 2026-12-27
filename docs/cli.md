@@ -170,6 +170,22 @@ the error names the command:
   └─ if this folder is 'invoice-api' on another machine, run: sessionmemory project register --slug invoice-api --cwd ~/work/invoice-api
 ```
 
+`project register` also refuses a folder that
+[`projects.exclude`](plugin.md#excluding-folders) covers, and names the entry:
+
+```
+✗ ~/repos/invoice-api is excluded by '~/repos/invoice-api' in [projects] exclude of ~/.claude/sessionmemory.toml
+```
+
+If the list has an entry that cannot be used, or the file cannot be read,
+`project register` refuses every folder until you correct it, because that entry can be
+the one that covers the folder:
+
+```
+✗ no folder can be registered until ~/.claude/sessionmemory.toml is corrected
+  └─ ~/.claude/sessionmemory.toml: [projects] exclude entry 'repos/invoice-api' is not an absolute path
+```
+
 `project` alone prints the entry as it stands and exits 1 when there is none:
 
 ```
@@ -197,18 +213,26 @@ the error names the command:
     "backlog": "~/repos/my-vault/projects/invoice-api/backlog.md",
     "local": "~/repos/my-vault/projects/invoice-api/local"
   },
-  "remotes": ["github.com/acme/invoice-api"]
+  "remotes": ["github.com/acme/invoice-api"],
+  "excluded": false,
+  "exclude_problems": []
 }
 ```
 
 `remotes` lists the directory's own git remotes, normalized, whether or not it is
 registered. It is empty for a directory outside git or a repository with no remote.
 
+`excluded` is true if [`projects.exclude`](plugin.md#excluding-folders) covers the
+directory, registered or not. `exclude_problems` has one line for each entry in that list
+that cannot be used.
+
 `project`, like every command that works with the current project, adds the checkout's
 git remotes that the project's registry entry does not list. It never removes a remote,
-and it never adds a remote that another project lists. If the entry lists remotes and
-the checkout shares none of them, it adds nothing, and `sessionmemory doctor` reports the
-checkout. If the registry cannot be written, the command still runs and prints a warning,
+and it never adds a remote that another project lists or a remote of an excluded folder.
+While the exclude list has an entry that cannot be used, it adds no remotes and records no
+checkout path.
+If the entry lists remotes and the checkout shares none of them, it adds nothing, and
+`sessionmemory doctor` reports the checkout. If the registry cannot be written, the command still runs and prints a warning,
 and the next command tries again.
 
 `project mark-reviewed` stores `reviewed = "YYYY-MM-DD"` on the project's entry in
@@ -285,7 +309,8 @@ The command refuses, and changes nothing, in these cases:
 If the folder delete fails after these checks, the command exits 1 and names the folder.
 The project is then already out of the registry, so delete the folder by hand.
 
-If the checkout still exists, the command warns before it removes the project. The
+If the checkout still exists and is not on your
+[exclude list](plugin.md#excluding-folders), the command warns before it removes the project. The
 plugin registers any unregistered git repository with a remote at session start, so a
 session opened in that checkout creates the project again, empty:
 

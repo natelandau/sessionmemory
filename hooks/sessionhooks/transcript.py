@@ -103,6 +103,19 @@ def session_start(entries: list[dict[str, Any]]) -> str:
     return ""
 
 
+def opening_folder(entries: list[dict[str, Any]]) -> str:
+    """Return the folder the session was opened in, or '' when no entry carries one.
+
+    A session can change folder while it runs, and the hook that ends it is given only the
+    last one.
+    """
+    for entry in entries:
+        folder = entry.get("cwd")
+        if isinstance(folder, str) and folder:
+            return folder
+    return ""
+
+
 def is_headless_session(entries: list[dict[str, Any]]) -> bool:
     """Return whether every entry came from `claude -p`, whose result goes back to its caller.
 

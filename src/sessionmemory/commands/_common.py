@@ -17,7 +17,7 @@ from rich.text import Text
 from typer._click import core as click_core
 from typer._click import exceptions as click_exceptions
 
-from sessionmemory.lib import embed, registry
+from sessionmemory.lib import embed, exclusions, registry
 from sessionmemory.lib.bootstrap import InitResult, initialize, is_empty
 from sessionmemory.lib.config import (
     CONFIG_FILE,
@@ -400,6 +400,8 @@ def require_registered(vault: Path, cwd: Path | None = None) -> tuple[str, Resol
     resolved = resolve_or_exit(vault, target)
     if resolved.slug is not None:
         return resolved.slug, resolved
+    if resolved.excluded_by is not None:
+        fail(exclusions.excluded_message(target=target, entry=resolved.excluded_by))
     if not interactive():
         fail("this directory is not a registered project", ["run: sessionmemory project register"])
     # Imported here, since the project command imports this module.

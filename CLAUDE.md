@@ -149,6 +149,11 @@ never let it write an index ours reads: its Ollama vectors need not match fastem
   one table per vault. `registry.toml` syncs between machines, so it never holds a root:
   `registry.load` fills `Project.root` from `roots.toml`, and `registry.save` writes it
   there.
+- `lib/exclusions.py` owns the `[projects] exclude` list and the match. The hooks never read
+  the list; they take `excluded` and `exclude_problems` from `project --json`. The list is
+  read only from `~/.claude/sessionmemory.toml`. Never write an excluded folder's path or
+  remote to the vault, which syncs. A fault in the list stops every registration, since the
+  faulty entry can be the one that covers the folder.
 - `specs/` is indexed but is not a field. `plans/`, `runbooks/`, `reference/`, `local/`,
   and `backlog.md` are never indexed. There is no cross-project read.
 
@@ -227,6 +232,9 @@ copy by pasting the command's real output.
   session in the project's state directory. The worker adds and retries them, a finished
   sweep of either kind clears them, and SessionStart shows each one once, and again if a
   retry uses tokens and fails. A record holds the transcript's path, never its text.
+- `hooks/sessionhooks/excluded_sessions.py` records each session SessionStart found
+  excluded, by session id alone. The sweep reads a record only when the folder the session
+  was opened in is gone; otherwise it asks the CLI.
 - Sweep backstops (containment, secret scrub, shape checks, protection of every file
   under `local/`) live on `WriteGuard` in `hooks/sessionhooks/guard.py`. The secret scrub
   skips `local/`, since the local guard restores those files byte for byte.

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, ClassVar
 import pytest
 import sessionend  # ty: ignore[unresolved-import]
 import sessionstart  # ty: ignore[unresolved-import]
+from sessionhooks import excluded_sessions  # ty: ignore[unresolved-import]
 from sessionhooks.config import SessionMemoryConfig  # ty: ignore[unresolved-import]
 from sessionhooks.failed_sweeps import FailedSweeps  # ty: ignore[unresolved-import]
 from sessionhooks.locks import Lock  # ty: ignore[unresolved-import]
@@ -644,6 +645,110 @@ def test_a_registered_project_gets_no_hint(
     assert "sessionmemory project register" not in output["hookSpecificOutput"]["additionalContext"]
 
 
+def _write_exclude(tmp_path: Path, *entries: str) -> None:
+    """Write the exclude list to the config file under the hooks' isolated HOME."""
+    path = tmp_path / "home" / ".claude" / "sessionmemory.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"[projects]\nexclude = {json.dumps(entries)}\n", encoding="utf-8")
+
+
+def _vault_files(vault: Path) -> dict[str, bytes]:
+    """Every file in the vault with its content, leaving out the registry's lock file."""
+    return {
+        str(path.relative_to(vault)): path.read_bytes()
+        for path in vault.rglob("*")
+        if path.is_file() and path.suffix != ".lock"
+    }
+
+
+def test_an_excluded_repository_is_left_alone(
+    unregistered_vault: Path, hook_payload: dict, run_sessionstart, tmp_path: Path
+) -> None:
+    """Verify an excluded repository is never registered and still receives its handoff."""
+    # Given a repository the hook would register, excluded, with a handoff waiting
+    proj = Path(hook_payload["cwd"])
+    _git_init(proj, remote="https://example.org/acme/proj.git")
+    _write_exclude(tmp_path, str(proj))
+    _seed_handoff(tmp_path, proj, "the baton")
+    # When SessionStart runs
+    output = run_sessionstart(hook_payload)
+    # Then the handoff is the whole context and the vault holds no project
+    assert output["hookSpecificOutput"]["additionalContext"] == "the baton"
+    assert registry.load(unregistered_vault) == {}
+    assert "excluded" in _hooks_log(tmp_path)
+
+
+@pytest.mark.parametrize("inject", [True, False])
+def test_an_excluded_registered_project_gets_no_memory_or_links(
+    tmp_path: Path, inject: bool
+) -> None:
+    """Verify exclusion stops memory and local links whatever the inject setting says."""
+    # Given a registered project with a local entry in the vault, excluded afterwards
+    proj, vault = _local_repo(tmp_path)
+    _write_exclude(tmp_path, str(proj))
+    (proj / ".claude").mkdir()
+    (proj / ".claude" / "sessionmemory.toml").write_text(
+        f"[inject]\nenabled = {str(inject).lower()}\n", encoding="utf-8"
+    )
+    before = _vault_files(vault)
+    # When a session starts / Then it is told nothing, and neither side changes
+    assert _start(tmp_path, proj, vault) == ""
+    assert not (proj / "CLAUDE.local.md").is_symlink()
+    assert _vault_files(vault) == before
+
+
+def test_a_session_that_left_an_excluded_folder_gets_no_memory_or_links(tmp_path: Path) -> None:
+    """Verify a compaction in a subfolder keeps the exclusion of the folder it was opened in."""
+    # Given a registered folder outside git, excluded, with a local entry in the vault
+    proj = tmp_path / "proj"
+    (proj / "sub").mkdir(parents=True)
+    vault = _fake_vault(tmp_path, proj)
+    local = vault / "projects" / proj.name / "local"
+    local.mkdir(parents=True, exist_ok=True)
+    (local / "CLAUDE.local.md").write_text("CANARY-LOCAL", encoding="utf-8")
+    _write_exclude(tmp_path, str(proj))
+    # When the session moves to a subfolder and is compacted there
+    payload = {"cwd": str(proj / "sub"), "source": "compact"}
+    proc = _run("sessionstart", payload, _isolated_env(tmp_path, proj, vault=vault))
+    # Then it is told nothing and nothing is linked
+    assert (proc.returncode, proc.stdout.strip()) == (0, "")
+    assert not (proj / "CLAUDE.local.md").is_symlink()
+
+
+@pytest.mark.parametrize("exclude", [True, False])
+def test_session_start_remembers_only_an_excluded_session(tmp_path: Path, exclude: bool) -> None:
+    """Verify the sweep can tell a session was excluded after its folder is deleted."""
+    proj, vault = _local_repo(tmp_path)
+    if exclude:
+        _write_exclude(tmp_path, str(proj))
+    env = _isolated_env(tmp_path, proj, vault=vault)
+    payload = {"cwd": str(proj), "source": "startup", "session_id": "session-1"}
+    assert _run("sessionstart", payload, env).returncode == 0
+    assert excluded_sessions.is_recorded("session-1", env=env) is exclude
+
+
+def test_an_excluded_folder_hides_the_failed_sweep_notice(tmp_path: Path) -> None:
+    """Verify a failure is kept unannounced, so it shows if the folder is included again."""
+    proj, vault = _local_repo(tmp_path)
+    _write_exclude(tmp_path, str(proj))
+    failures = FailedSweeps(_store(tmp_path, proj).state_dir)
+    failures.record(failed_sweep("lost-1", cwd=proj))
+    assert _start(tmp_path, proj, vault) == ""
+    assert [failure.session_id for failure in failures.unannounced()] == ["lost-1"]
+
+
+def test_an_invalid_exclude_list_registers_nothing_and_says_why(
+    unregistered_vault: Path, hook_payload: dict, run_sessionstart, tmp_path: Path
+) -> None:
+    """Verify a faulty list stops registration and names the entry to correct."""
+    _git_init(Path(hook_payload["cwd"]), remote="https://example.org/acme/proj.git")
+    _write_exclude(tmp_path, "relative")
+    context = run_sessionstart(hook_payload)["hookSpecificOutput"]["additionalContext"]
+    assert "'relative'" in context
+    assert "project register" not in context
+    assert registry.load(unregistered_vault) == {}
+
+
 def _fake_vault_cli(
     *,
     memory: str,
@@ -685,12 +790,33 @@ def _fake_vault_cli(
     return _FakeVaultCLI
 
 
+def _build_memory_block(cfg: SessionMemoryConfig, *, cwd: Path) -> str | None:
+    """Build the memory block from what the current `VaultCLI` finds, as a session start does."""
+    vault = sessionstart.VaultCLI.discover(env=os.environ, configured=cfg.vault_root)
+    resolution = vault.resolve(cwd=cwd, env=os.environ) if vault else None
+    return sessionstart._memory_block(cfg, cwd=cwd, vault=vault, resolution=resolution)
+
+
+def test_an_unresolved_folder_links_no_local_entries(tmp_path: Path, mocker) -> None:
+    """Verify nothing is linked while the CLI cannot say whether the folder is excluded."""
+    vault = mocker.create_autospec(sessionstart.VaultCLI, instance=True, command="sessionmemory")
+    sessionstart._memory_and_local_blocks(
+        SessionMemoryConfig(),
+        cwd=tmp_path,
+        vault=vault,
+        resolution=None,
+        clauses=[],
+        log=logging.getLogger("test"),
+    )
+    vault.sync_local.assert_not_called()
+
+
 def test_memory_block_none_when_inject_is_disabled(tmp_path: Path) -> None:
     """Verify a disabled inject config short-circuits before any vault is discovered."""
     # Given inject disabled
     cfg = SessionMemoryConfig(inject_enabled=False)
     # When the memory block is built
-    result = sessionstart._memory_block(cfg, cwd=tmp_path)
+    result = _build_memory_block(cfg, cwd=tmp_path)
     # Then there is nothing to say
     assert result is None
 
@@ -702,7 +828,7 @@ def test_memory_block_hints_when_no_vault_is_discovered(
     # Given a VaultCLI.discover that finds nothing
     monkeypatch.setattr(sessionstart.VaultCLI, "discover", classmethod(lambda cls, **_kwargs: None))
     # When the memory block is built
-    result = sessionstart._memory_block(SessionMemoryConfig(), cwd=tmp_path)
+    result = _build_memory_block(SessionMemoryConfig(), cwd=tmp_path)
     # Then the session is told nothing will be recorded and how to point the hooks at a vault
     assert result == sessionstart.NO_VAULT_HINT
     assert "SESSIONMEMORY_VAULT" in result
@@ -717,7 +843,7 @@ def test_memory_block_none_when_inject_is_off_and_no_vault_is_discovered(
     # Given injection turned off and no vault reachable
     monkeypatch.setattr(sessionstart.VaultCLI, "discover", classmethod(lambda cls, **_kwargs: None))
     # When the memory block is built
-    result = sessionstart._memory_block(SessionMemoryConfig(inject_enabled=False), cwd=tmp_path)
+    result = _build_memory_block(SessionMemoryConfig(inject_enabled=False), cwd=tmp_path)
     # Then there is nothing to say
     assert result is None
 
@@ -730,7 +856,7 @@ def test_memory_block_omits_the_hint_for_a_registered_project_with_nothing_to_sa
     fake_cli = _fake_vault_cli(memory="", resolution={"registered": True, "repo_root": "/r"})
     monkeypatch.setattr(sessionstart, "VaultCLI", fake_cli)
     # When the memory block is built
-    result = sessionstart._memory_block(SessionMemoryConfig(), cwd=tmp_path)
+    result = _build_memory_block(SessionMemoryConfig(), cwd=tmp_path)
     # Then there is nothing to say, not a wrongful registration hint
     assert result is None
     assert fake_cli.registered_cwds == []
@@ -744,7 +870,7 @@ def test_memory_block_hints_for_an_unregistered_directory_outside_git(
     fake_cli = _fake_vault_cli(memory="", resolution={"registered": False, "repo_root": None})
     monkeypatch.setattr(sessionstart, "VaultCLI", fake_cli)
     # When the memory block is built
-    result = sessionstart._memory_block(SessionMemoryConfig(), cwd=tmp_path)
+    result = _build_memory_block(SessionMemoryConfig(), cwd=tmp_path)
     # Then the registration hint names the absolute CLI path, not a bare `sessionmemory`
     # that a plugin-only install has nowhere on PATH to resolve, and nothing was registered
     assert result == sessionstart._unregistered_hint(fake_cli())
@@ -760,7 +886,7 @@ def test_memory_block_hints_when_the_cli_cannot_answer(
     fake_cli = _fake_vault_cli(memory="", resolution=None)
     monkeypatch.setattr(sessionstart, "VaultCLI", fake_cli)
     # When the memory block is built
-    result = sessionstart._memory_block(SessionMemoryConfig(), cwd=tmp_path)
+    result = _build_memory_block(SessionMemoryConfig(), cwd=tmp_path)
     # Then the hint is given and no registration was attempted
     assert result == sessionstart._unregistered_hint(fake_cli())
     assert fake_cli.registered_cwds == []
@@ -778,7 +904,7 @@ def test_memory_block_registers_a_repository_and_says_so(
     )
     monkeypatch.setattr(sessionstart, "VaultCLI", fake_cli)
     # When the memory block is built
-    result = sessionstart._memory_block(SessionMemoryConfig(), cwd=tmp_path)
+    result = _build_memory_block(SessionMemoryConfig(), cwd=tmp_path)
     # Then the directory was registered, and the block leads with the slug before the memory
     assert fake_cli.registered_cwds == [tmp_path]
     assert result is not None
@@ -798,7 +924,7 @@ def test_memory_block_reports_a_registration_even_when_inject_is_empty(
     )
     monkeypatch.setattr(sessionstart, "VaultCLI", fake_cli)
     # When the memory block is built
-    result = sessionstart._memory_block(SessionMemoryConfig(), cwd=tmp_path)
+    result = _build_memory_block(SessionMemoryConfig(), cwd=tmp_path)
     # Then the block is the registration line alone
     assert result == sessionstart._registered_note("r")
 
@@ -813,7 +939,7 @@ def test_memory_block_hints_when_registration_is_refused(
     )
     monkeypatch.setattr(sessionstart, "VaultCLI", fake_cli)
     # When the memory block is built
-    result = sessionstart._memory_block(SessionMemoryConfig(), cwd=tmp_path)
+    result = _build_memory_block(SessionMemoryConfig(), cwd=tmp_path)
     # Then the hint is the whole answer
     assert result == sessionstart._unregistered_hint(fake_cli())
 
@@ -1229,7 +1355,7 @@ def test_memory_block_names_the_skill_that_carries_the_rest(
     )
 
     # When the memory block is built
-    result = sessionstart._memory_block(SessionMemoryConfig(), cwd=tmp_path)
+    result = _build_memory_block(SessionMemoryConfig(), cwd=tmp_path)
 
     # Then the block carries the vault's own text and the pointer this layer adds
     assert result is not None
@@ -1254,7 +1380,7 @@ def test_memory_block_omits_the_skill_pointer_when_there_is_no_memory(
     )
 
     # When the memory block is built
-    result = sessionstart._memory_block(SessionMemoryConfig(), cwd=tmp_path)
+    result = _build_memory_block(SessionMemoryConfig(), cwd=tmp_path)
 
     # Then it names registering and nothing else
     assert result is not None

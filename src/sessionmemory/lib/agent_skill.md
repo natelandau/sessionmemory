@@ -93,8 +93,33 @@ one table per vault path, mapping slug to checkout root.
   has entries linked into the vault, list them for the person, who replaces each link
   with a real file. If it refuses
   a folder it cannot delete, report the path. If it warns that the checkout still exists,
-  tell the person a session opened there registers it again.
+  tell the person a session opened there registers it again, unless they add the folder
+  to the exclude list first.
 - A slug is permanent once pages carry it. Renaming one is manual work.
+
+### Excluded folders
+
+`[projects] exclude` in `~/.claude/sessionmemory.toml` lists folders the person keeps out
+of the vault, on this machine only. A plain path covers that folder, or the whole
+repository when it is a repository's main checkout. A path ending in `/**` covers the
+folder and everything below it.
+
+- `sessionmemory project --json --cwd <dir>` reports `excluded`, and `project register`
+  refuses an excluded folder, naming the entry that matched. For a registered folder the
+  `exclude` finding in `sessionmemory doctor` names it too. Tell the person which entry
+  matched and stop. Never edit the list, or register a parent or another copy of the
+  folder, to get past it.
+- Edit the list only when the person asks to exclude or include a folder. Never write an
+  excluded path into the vault: the vault syncs to a remote.
+- `exclude_problems` names each entry that cannot be used. While there is one, no folder
+  can be registered. Show the person the line and ask what the entry was meant to be.
+- No command adds a remote or records a root for an excluded folder, nor for any folder
+  while `exclude_problems` names an entry.
+- A session opened in an excluded folder is never swept, even if it moves to another
+  folder, and neither is one that ends in an excluded folder. To record work in another
+  folder, the person opens a session there.
+- Excluding a registered folder deletes nothing. Its pages stay readable with commands run
+  by hand, and only `project remove` deletes them.
 
 ### Setting up a project on another machine
 
@@ -102,8 +127,9 @@ one table per vault path, mapping slug to checkout root.
   project and records this machine's root.
 - A registered repository that gains a remote needs nothing. The next command run in it
   adds the remote to `registry.toml`, unless another project lists that remote, or the
-  project lists remotes and the checkout shares none of them. Edit a project's `remotes`
-  by hand only to resolve one of those two `doctor` findings, after the person decides.
+  project lists remotes and the checkout shares none of them, or the
+  [exclude list](#excluded-folders) prevents it. Edit a project's `remotes` by hand only to
+  resolve one of the first two, which `doctor` reports, after the person decides.
 - A directory `sessionmemory project --json --cwd <dir>` reports unregistered, including
   a git repository with no remote, which the plugin never registers: read
   `registry.toml` before registering. If a slug matches the directory's name or its
@@ -177,6 +203,8 @@ finding is a suggestion, and the command always exits 0.
 | `project`     | A checkout has a remote another project lists           | Ask which project keeps it; remove it from the other (git or registry).    |
 | `project`     | A checkout shares no remote with its project's entry    | Ask: moved host (add remote to entry) or other repo (drop root, register). |
 | `registry`    | `registry.toml` or `roots.toml` cannot be read          | Fix the named file by hand. Every other command fails until then.          |
+| `exclude`     | A registered project's folder is on the exclude list    | Ask: remove the project from every machine, or drop the entry? Never choose. |
+| `exclude`     | An entry in the exclude list cannot be used             | Ask what the entry was meant to be. No folder registers until it is fixed. |
 | `backlog`     | A backlog line is ticked `- [x]`                        | Delete the line and its detail.                                            |
 | `reference`   | A file names a vault file that does not exist           | Correct the name, write the missing file, or remove the mention.           |
 | `spec`        | A spec's `status` or `superseded_by` is not usable      | Set a valid status, or name the real replacement spec.                     |
@@ -233,16 +261,18 @@ cloning a vault, or when `doctor` reports an index problem, run
 
 ## Settings
 
-Settings live in `~/.claude/sessionmemory.toml`, and a project can override any key in
-`<checkout>/.claude/sessionmemory.toml`. Every key is optional.
+Settings live in `~/.claude/sessionmemory.toml`, and a project can override any key
+except `vault.sync` and `projects.exclude` in `<checkout>/.claude/sessionmemory.toml`.
+Every key is optional.
 
-| Key              | Default | What it does                                             |
-| ---------------- | ------- | -------------------------------------------------------- |
-| `vault.root`     | unset   | Where the vault is                                       |
-| `inject.enabled` | `true`  | Show the vault's titles at session start                 |
-| `sweep.enabled`  | `true`  | Record each session into the vault when it ends          |
-| `local.link`     | `true`  | Link private files into the checkout at session start    |
-| `log.level`      | `info`  | The plugin's log level: debug, info, warning, error, off |
+| Key                | Default | What it does                                             |
+| ------------------ | ------- | -------------------------------------------------------- |
+| `vault.root`       | unset   | Where the vault is                                       |
+| `projects.exclude` | `[]`    | Folders kept out of the vault                            |
+| `inject.enabled`   | `true`  | Show the vault's titles at session start                 |
+| `sweep.enabled`    | `true`  | Record each session into the vault when it ends          |
+| `local.link`       | `true`  | Link private files into the checkout at session start    |
+| `log.level`        | `info`  | The plugin's log level: debug, info, warning, error, off |
 
 To turn off the automatic sweep for one session, start it with
 `SESSIONMEMORY_SWEEP_ENABLED=false` in its environment. Suggest this for sessions that an

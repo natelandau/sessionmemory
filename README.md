@@ -126,8 +126,9 @@ no note type.
 
 Only a git repository with a remote is registered for you. A slug is permanent once pages
 carry it. A session opened in your home directory or a scratch folder must not leave a
-project named after it in the vault. A repository with no remote can be a project you
-registered on another machine. If you add a remote to a registered repository later, the
+project named after it in the vault. To keep a repository or a folder out of the vault, add
+it to your [exclude list](docs/plugin.md#excluding-folders). A repository with no remote
+can be a project you registered on another machine. If you add a remote to a registered repository later, the
 next command run in it records the remote, and other machines find the project by it. To
 register a repository with no remote or a directory outside git, or to choose the slug
 yourself, run the command once. The slug then comes from the directory name:

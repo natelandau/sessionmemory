@@ -110,8 +110,14 @@ commands instead:
 This project is not registered with the vault, so it has no memory yet. If it is a project registered on another machine, connect it with: sessionmemory project register --slug <slug>. Otherwise register it with: sessionmemory project register
 ```
 
+While your [exclude list](#excluding-folders) has an entry that cannot be used, an
+unregistered directory receives the reason instead of this hint.
+
 The hint spells the CLI the way the session can run it: by name when the tool on `PATH`
 passed the handshake, and by the cached copy's absolute path otherwise.
+
+A folder on your [exclude list](#excluding-folders) is never registered, and its sessions
+receive neither the hint nor memory.
 
 When the hook finds no vault at all, the session receives this instead of memory, since
 the sweep at the end of the session will find none either:
@@ -121,10 +127,10 @@ No vault is reachable, so this session has no memory and nothing it does will be
 ```
 
 The hook's timeout is 240 seconds, and it budgets its own worst case: resolving the
-project root 5s, reading the head commit 5s, two version handshakes 10s, the vault commit
-45s, the vault sync 130s, one registration check 5s, one registration 5s,
-`sessionmemory local sync` 5s, and `sessionmemory inject` 25s, which is 235 seconds in
-all. The sync counts only when `vault.sync` is on. Injection reads no index and
+project root 5s, reading the head commit 5s, one version handshake 5s, the vault commit
+45s, the vault sync 130s, one registration check 5s, one exclude-list check 5s, one
+registration 5s, `sessionmemory local sync` 5s, and `sessionmemory inject` 25s, which is
+235 seconds in all. The sync counts only when `vault.sync` is on. Injection reads no index and
 loads no model, so a first session never waits on the embedding model download.
 
 #### Syncing local files
@@ -134,9 +140,9 @@ After it registers the project and injects the memory block, the hook runs
 `CLAUDE.local.md`, skill, rule, and adopted path that the vault holds for the project and
 that the checkout does not have yet (see [Local files](concepts.md#local-files)). A new git
 worktree, a fresh clone, and a second machine therefore receive them without any action
-from you. The hook runs in any registered project, in a git work tree or not, whatever
-starts the session, so a `/clear` in a worktree that you created during a session links
-that worktree too.
+from you. The hook runs in any registered project that is not
+[excluded](#excluding-folders), in a git work tree or not, whatever starts the session, so
+a `/clear` in a worktree that you created during a session links that worktree too.
 
 If `local/entries.toml` or `local/declined.toml` holds a line that the command cannot
 use, the hook adds a block that names the line and tells the agent to tell you.
@@ -197,12 +203,13 @@ The hook writes one clause to the start's log line that counts each status, such
 entry name and path. When anything waits on you, the clause ends with its count, such as
 `local present 3, pending 2`. The other clauses are these:
 
-| Clause              | Meaning                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `local none`        | The vault holds nothing for the project                                                                                        |
-| `local refused`     | The command exited 1 and printed nothing, for example because the directory is not a registered project                        |
-| `local unavailable` | The command could not start, ran out of time, exited with a code other than 0 or 1, or printed no `entries` list               |
-| `local unreadable`  | The `CLAUDE.local.md` link was made, but the hook could not read the vault copy                                                |
+| Clause                              | Meaning                                                                                                          |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `local none`                        | The vault holds nothing for the project                                                                          |
+| `local refused`                     | The command exited 1 and printed nothing, for example because the directory is not a registered project          |
+| `local unavailable`                 | The command could not start, ran out of time, exited with a code other than 0 or 1, or printed no `entries` list |
+| `local skipped: project unresolved` | The hook could not learn whether the folder is on your [exclude list](#excluding-folders), so it linked nothing  |
+| `local unreadable`                  | The `CLAUDE.local.md` link was made, but the hook could not read the vault copy                                  |
 
 The hook links even when `inject.enabled` is false. Set `link = false` under `[local]` to
 stop it. That also stops the block that asks about waiting entries and settings. The
@@ -559,8 +566,8 @@ from before the compaction back in, which uses more context. A sweep before you 
 
 Settings live in `sessionmemory.toml`. Two files are read, and the later one wins per
 key: `~/.claude/sessionmemory.toml`, then `<project>/.claude/sessionmemory.toml`. The
-exception is `vault.sync`, which only the first file sets, because every project shares
-one vault.
+exceptions are `vault.sync`, because every project shares one vault, and
+`projects.exclude`. Only the first file sets them.
 Every key is optional, and omitting the file uses the defaults below. A file that cannot
 be read or parsed is ignored with a warning, so a broken configuration never wedges a
 session.
@@ -569,6 +576,7 @@ session.
 | ------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `vault.root`              | unset                                    | Where the vault is, for the hooks and the CLI, when `SESSIONMEMORY_VAULT` is not exported |
 | `vault.sync`              | `false`                                  | Set true to pull and push the vault with its git remote; read from the global file only   |
+| `projects.exclude`        | `[]`                                     | Folders to keep out of the vault; read from the global file only                          |
 | `inject.enabled`          | `true`                                   | Set false to stop memory injection at session start                                       |
 | `sweep.enabled`           | `true`                                   | Set false to stop the end-of-session pass                                                 |
 | `sweep.model`             | `claude-sonnet-4-6`                      | The model the pass runs on                                                                |
@@ -608,6 +616,38 @@ other value leaves `sweep.enabled` in control.
 
 Both hooks still commit the vault with everything turned off, so a page you write by hand
 still reaches git.
+
+### Excluding folders
+
+To keep a folder out of the vault, list it in `~/.claude/sessionmemory.toml`:
+
+```toml
+[projects]
+exclude = ["~", "~/repos/private-notes", "~/clients/**"]
+```
+
+- A plain path covers a session opened in that exact folder. If the path is a
+  repository's main checkout, it covers the whole repository, with its worktrees.
+- A path that ends in `/**` covers the folder and everything below it. No other wildcard
+  is valid.
+- Each path starts with `/` or `~`.
+
+`"~"` alone covers only a session opened in the home folder. The projects below it are not
+affected. The list applies to one machine, and it is never written to the vault, because
+the vault can sync to a remote.
+
+A session in an excluded folder receives no memory and no notice of failed sweeps, links
+no local files, and is not swept, by hand or automatically. The hook does not register the folder. A handoff that
+you wrote is still delivered, and both hooks still commit and sync the vault. This holds
+for the whole session, also if it changes to a folder that is not excluded.
+
+If the list has an entry that cannot be used, or the file cannot be read, no folder is
+registered until you correct it. A session in an unregistered folder receives the reason.
+Projects that are already registered continue to work.
+
+To exclude a project that is already registered, add its folder to the list. Its pages
+stay in the vault, and you can still search them, until you run
+[`sessionmemory project remove`](cli.md#sessionmemory-project).
 
 ## Slash commands
 
@@ -672,6 +712,8 @@ logs one of these reasons, exactly as the log prints it:
 - `sweep skipped: project could not start: <error>`
 - `sweep skipped: project exited <code>: <stderr>`
 - `sweep skipped: project not registered`
+- `sweep skipped: folder excluded by [projects] exclude in ~/.claude/sessionmemory.toml`,
+  when the list covers the folder that the session was opened in, or the one it ended in
 - `sweep skipped: project printed no JSON`
 - `sweep skipped: project payload lacked <key>`
 - `sweep skipped: lock unavailable: <error>`
@@ -702,13 +744,15 @@ profile reaches only sessions launched from a shell that sourced it, so a termin
 before the export was added, and any GUI launcher, starts sessions without it. Set
 `vault.root` in `~/.claude/sessionmemory.toml`, which every session reads. Without the
 hint, run `sessionmemory project` in that repository. An unregistered directory exits 1
-and names the command that registers it. The hook registers only a git repository with a remote
+and names the command that registers it, or the entry on your
+[exclude list](#excluding-folders) that covers it. The hook registers only a git repository with a remote
 on its own. A repository with no remote stays unregistered until you run
 `sessionmemory project register --cwd .`, or
 `sessionmemory project register --slug <slug> --cwd .` for a project registered on
 another machine. A repository with a remote that stays unregistered is one the CLI
 refused. Run `sessionmemory project register --cwd .` by hand to see the reason, which
-is usually a slug another project holds.
+is usually a slug another project holds, or an exclude list with an entry that cannot be
+used.
 
 **Search misses a page you can see.** The index is behind its pages. Run
 `sessionmemory reindex --cwd <your repo>`, or delete the `*.sqlite3` file in the field and

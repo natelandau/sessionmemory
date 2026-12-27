@@ -13,6 +13,13 @@ root = "~/repos/my-vault"
 # global file only; a project's file cannot change it.
 sync = false
 
+[projects]
+# Folders sessionmemory leaves alone: never registered, and given no memory and no sweep.
+# A path covers that folder, or the whole repository when it is one; a final /** covers
+# everything below it too. Read from this global file only. For example:
+# exclude = ["~", "~/repos/private-notes", "~/clients/**"]
+exclude = []
+
 [inject]
 enabled = true                # set false to stop SessionStart memory injection
 
