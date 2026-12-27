@@ -1,4 +1,4 @@
-"""Tests for the log command."""
+"""Tests for the write-log command."""
 
 from __future__ import annotations
 
@@ -30,14 +30,14 @@ def workspace(vault, tmp_path, monkeypatch):
     return vault, repo
 
 
-def test_log_creates_then_updates(workspace):
+def test_write_log_creates_then_updates(workspace):
     """Verify two calls with one session id produce one file with the second body."""
     vault, _ = workspace
     first = runner.invoke(
-        app, ["log", "--session-id", "s1", "--title", "Work", "--body", "one", "--json"]
+        app, ["write-log", "--session-id", "s1", "--title", "Work", "--body", "one", "--json"]
     )
     second = runner.invoke(
-        app, ["log", "--session-id", "s1", "--title", "Work", "--body", "two", "--json"]
+        app, ["write-log", "--session-id", "s1", "--title", "Work", "--body", "two", "--json"]
     )
 
     assert json.loads(first.stdout)["action"] == "created"
@@ -47,14 +47,14 @@ def test_log_creates_then_updates(workspace):
     assert logs[0].read_text(encoding="utf-8").endswith("two\n")
 
 
-def test_log_with_unusable_title_fails(workspace):
+def test_write_log_with_unusable_title_fails(workspace):
     """Verify a title that yields no filename is refused."""
-    result = runner.invoke(app, ["log", "--session-id", "s1", "--title", "!!!"])
+    result = runner.invoke(app, ["write-log", "--session-id", "s1", "--title", "!!!"])
 
     assert result.exit_code == 1
 
 
-def test_log_records_machine_and_url(workspace, monkeypatch):
+def test_write_log_records_machine_and_url(workspace, monkeypatch):
     """Verify the short hostname and --url land in the page's frontmatter."""
     vault, _ = workspace
     monkeypatch.setattr("sessionmemory.lib.log.sys.platform", "linux")
@@ -62,7 +62,7 @@ def test_log_records_machine_and_url(workspace, monkeypatch):
     result = runner.invoke(
         app,
         [
-            "log",
+            "write-log",
             "--session-id",
             "s2",
             "--title",
@@ -79,13 +79,13 @@ def test_log_records_machine_and_url(workspace, monkeypatch):
     assert "session_url: https://claude.ai/code/session_01ABC" in text
 
 
-def test_log_accepts_and_ignores_transcript(workspace):
+def test_write_log_accepts_and_ignores_transcript(workspace):
     """Verify an older caller's --transcript succeeds and records no path."""
     vault, _ = workspace
     result = runner.invoke(
         app,
         [
-            "log",
+            "write-log",
             "--session-id",
             "s3",
             "--title",
@@ -100,12 +100,12 @@ def test_log_accepts_and_ignores_transcript(workspace):
     assert "transcript:" not in page.read_text(encoding="utf-8")
 
 
-def test_log_title_comes_from_the_environment_over_the_flag(workspace, monkeypatch):
+def test_write_log_title_comes_from_the_environment_over_the_flag(workspace, monkeypatch):
     """Verify the environment's title wins over the --title flag."""
     vault, _ = workspace
     monkeypatch.setenv("SESSIONMEMORY_LOG_TITLE", "2026-10-05 22:42")
 
-    result = runner.invoke(app, ["log", "--session-id", "s3", "--title", "2026-10-06 00:42"])
+    result = runner.invoke(app, ["write-log", "--session-id", "s3", "--title", "2026-10-06 00:42"])
 
     assert result.exit_code == 0, result.output
     page = next((vault / "projects" / "demo" / "logs").glob("*.md"))
@@ -113,30 +113,34 @@ def test_log_title_comes_from_the_environment_over_the_flag(workspace, monkeypat
     assert "title: 2026-10-05 22:42" in page.read_text(encoding="utf-8")
 
 
-def test_log_without_a_title_uses_the_environment(workspace, monkeypatch):
+def test_write_log_without_a_title_uses_the_environment(workspace, monkeypatch):
     """Verify --title may be omitted when the environment supplies one."""
     monkeypatch.setenv("SESSIONMEMORY_LOG_TITLE", "2026-10-05 22:42")
 
-    result = runner.invoke(app, ["log", "--session-id", "s4"])
+    result = runner.invoke(app, ["write-log", "--session-id", "s4"])
 
     assert result.exit_code == 0, result.output
 
 
-def test_log_without_a_title_or_environment_is_refused(workspace, monkeypatch):
+def test_write_log_without_a_title_or_environment_is_refused(workspace, monkeypatch):
     """Verify a log with no title from either source exits 1 and names --title."""
     monkeypatch.delenv("SESSIONMEMORY_LOG_TITLE", raising=False)
 
-    result = runner.invoke(app, ["log", "--session-id", "s5"])
+    result = runner.invoke(app, ["write-log", "--session-id", "s5"])
 
     assert result.exit_code == 1
     assert "--title" in result.output
 
 
-def test_log_prints_only_the_page_path(workspace):
+def test_write_log_prints_only_the_page_path(workspace):
     """Verify log without --json prints the page's path and nothing else, as `new` does."""
     vault, _ = workspace
-    first = runner.invoke(app, ["log", "--session-id", "s6", "--title", "Work", "--body", "one"])
-    second = runner.invoke(app, ["log", "--session-id", "s6", "--title", "Work", "--body", "two"])
+    first = runner.invoke(
+        app, ["write-log", "--session-id", "s6", "--title", "Work", "--body", "one"]
+    )
+    second = runner.invoke(
+        app, ["write-log", "--session-id", "s6", "--title", "Work", "--body", "two"]
+    )
 
     page = next((vault / "projects" / "demo" / "logs").glob("*.md"))
     assert first.exit_code == 0, first.output
@@ -144,13 +148,26 @@ def test_log_prints_only_the_page_path(workspace):
     assert second.stdout == f"{page}\n"
 
 
-def test_log_strips_a_padded_title_flag(workspace, monkeypatch):
+def test_write_log_strips_a_padded_title_flag(workspace, monkeypatch):
     """Verify a --title with surrounding whitespace is written without it."""
     vault, _ = workspace
     monkeypatch.delenv("SESSIONMEMORY_LOG_TITLE", raising=False)
-    result = runner.invoke(app, ["log", "--session-id", "s7", "--title", "  Padded work \t"])
+    result = runner.invoke(app, ["write-log", "--session-id", "s7", "--title", "  Padded work \t"])
 
     assert result.exit_code == 0, result.output
     page = next((vault / "projects" / "demo" / "logs").glob("*.md"))
     assert page.name.endswith("-padded-work.md")
     assert "title: Padded work\n" in page.read_text(encoding="utf-8")
+
+
+def test_deprecated_log_updates_the_page_write_log_created(workspace):
+    """Verify the name older plugins call writes the same page."""
+    vault, _ = workspace
+    runner.invoke(app, ["write-log", "--session-id", "s1", "--title", "Work", "--body", "one"])
+
+    result = runner.invoke(app, ["log", "--session-id", "s1", "--title", "Work", "--body", "two"])
+
+    assert result.exit_code == 0
+    assert result.stderr == ""
+    [page] = (vault / "projects" / "demo" / "logs").glob("*.md")
+    assert page.read_text(encoding="utf-8").endswith("two\n")

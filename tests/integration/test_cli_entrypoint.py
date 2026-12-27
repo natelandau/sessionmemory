@@ -156,4 +156,7 @@ def test_help_lists_everyday_commands_before_plugin_internals():
     out = CliRunner().invoke(app, ["--help"]).stdout
 
     assert out.index("Everyday") < out.index("search") < out.index("Plugin internals")
-    assert out.index("Plugin internals") < out.index("inject")
+    listed = [line.strip("│ ").split(" ")[0] for line in out.splitlines()]
+    plugin_commands = listed[out[: out.index("Plugin internals")].count("\n") :]
+    assert {"session-context", "write-log"} <= set(plugin_commands)
+    assert {"inject", "log"}.isdisjoint(listed)

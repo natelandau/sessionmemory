@@ -382,11 +382,11 @@ def test_new_backlog_rejects_an_unknown_kind_and_names_the_allowed_set(workspace
     assert "refactor" in result.output
 
 
-def test_new_backlog_item_is_counted_by_inject(workspace):
+def test_new_backlog_item_is_counted_by_session_context(workspace):
     """Verify the line the command writes is the shape the session start counts."""
     runner.invoke(app, ["new", "backlog", "--kind", "docs", "--size", "L", "--title", "t"])
 
-    result = runner.invoke(app, ["inject", "--json"])
+    result = runner.invoke(app, ["session-context", "--json"])
 
     assert json.loads(result.stdout)["open_backlog"] == 1
 

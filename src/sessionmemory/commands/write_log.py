@@ -1,4 +1,4 @@
-"""The `log` command: write this session's one log page, replacing its body."""
+"""The `write-log` command: write this session's one log page, replacing its body."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ JSON = typer.Option(
 )
 
 
-def log_command(  # noqa: PLR0913
+def write_log_command(  # noqa: PLR0913
     session_id: str = SESSION_ID,
     title: str = TITLE,
     summary: str = SUMMARY,

@@ -46,8 +46,8 @@ on a directory is its whole job.
 | `--install-completion` | Install tab completion for your shell.                                 |
 
 `sessionmemory --help` groups the commands by who runs them. Everyday commands come first,
-then setup and maintenance. The last group, plugin internals, holds `inject` and `log`,
-which the plugin's hooks run for you.
+then setup and maintenance. The last group, plugin internals, holds `session-context` and
+`write-log`, which the plugin's hooks run for you.
 
 A command the installed version does not have names that version and the upgrade command,
 since a plugin newer than the tool on `PATH` is the usual cause:
@@ -1333,7 +1333,7 @@ The command only adds. A finished item, and one that will never be done, is dele
 from the file; the line has no checkbox to tick, and git history is the record of what
 was finished.
 
-## `sessionmemory log`
+## `sessionmemory write-log`
 
 Write this session's log page. A session has one log page, and each call replaces its
 body. The plugin's sweep runs this command, so you rarely run it by hand.
@@ -1350,7 +1350,7 @@ body. The plugin's sweep runs this command, so you rarely run it by hand.
 | `--json`       | Emit JSON naming the path and whether the page was created or updated.         |
 
 ```bash
-sessionmemory log --session-id 0f6c1f9a-4c1e-4a1b-9d2f-6f4b2a7c5e10 \
+sessionmemory write-log --session-id 0f6c1f9a-4c1e-4a1b-9d2f-6f4b2a7c5e10 \
   --title "2026-09-02 09:41" \
   --summary "Made the Stripe webhook handler idempotent." \
   --body-file - --cwd . <<'EOF'
@@ -1368,7 +1368,7 @@ The plugin's sweep sets `SESSIONMEMORY_LOG_TITLE` instead of passing `--title`, 
 it computed is the one that is written:
 
 ```bash
-SESSIONMEMORY_LOG_TITLE="2026-09-02 09:41" sessionmemory log \
+SESSIONMEMORY_LOG_TITLE="2026-09-02 09:41" sessionmemory write-log \
   --session-id 0f6c1f9a-4c1e-4a1b-9d2f-6f4b2a7c5e10 --body-file - --cwd . <<'EOF'
 ## Summary
 
@@ -1381,13 +1381,13 @@ EOF
 ```
 
 The command prints the page's path and nothing else, as every `new` command does, so
-`path=$(sessionmemory log ...)` captures it. The page is keyed on `--session-id`. A second
-call for the same session updates the page it already wrote and prints the same path.
+`path=$(sessionmemory write-log ...)` captures it. The page is keyed on `--session-id`. A
+second call for the same session updates the page it already wrote and prints the same path.
 Every call replaces the summary and the whole body, so send both in full each time.
 `--json` also says which of the two happened:
 
 ```bash
-sessionmemory log --session-id 0f6c1f9a-4c1e-4a1b-9d2f-6f4b2a7c5e10 \
+sessionmemory write-log --session-id 0f6c1f9a-4c1e-4a1b-9d2f-6f4b2a7c5e10 \
   --title "2026-09-02 09:41" \
   --summary "Made the Stripe webhook handler idempotent and documented the retry window." \
   --body-file - --json --cwd . <<'EOF'
@@ -1411,6 +1411,8 @@ never a diff and never an addendum.
 `--url` is recorded in the page's frontmatter as `session_url`, beside `session_id` and
 `machine`, which names the computer that ran the session. `--url` is written only when
 given, and a later call that omits it never clears it.
+
+`log` is a deprecated name for this command. It still works for older plugins.
 
 ## `sessionmemory search`
 
@@ -1637,19 +1639,19 @@ labeled queries against the specs of the same
 48 queries with an answer, and returned a spec for 24 of the 29 queries without one.
 Precision is 0.30 and recall is 0.90.
 
-## `sessionmemory inject`
+## `sessionmemory session-context`
 
 Print the block a session in this project starts with. The plugin runs this at session
 start. Run it by hand to see what a session receives.
 
-| Option      | What it does                                              |
-| ----------- | --------------------------------------------------------- |
-| `--cwd`     | Directory to resolve the project from.                    |
-| `--command` | How the guidance names this CLI. Default `sessionmemory`. |
-| `--json`    | Emit JSON instead of prose.                               |
+| Option       | What it does                                              |
+| ------------ | --------------------------------------------------------- |
+| `--cwd`      | Directory to resolve the project from.                    |
+| `--cli-name` | How the guidance names this CLI. Default `sessionmemory`. |
+| `--json`     | Emit JSON instead of prose.                               |
 
 ```bash
-sessionmemory inject --cwd ~/repos/invoice-api
+sessionmemory session-context --cwd ~/repos/invoice-api
 ```
 
 ```
@@ -1744,7 +1746,7 @@ because a safety hook cannot resolve a path that a command substitution sets.
   3 specs in specs/
 ```
 
-No page body enters the block, and the index is never read. `--command` changes the
+No page body enters the block, and the index is never read. `--cli-name` changes the
 command name the guidance uses, which is how the plugin names an absolute path for a
 session with no `sessionmemory` on its `PATH`.
 
@@ -1768,6 +1770,9 @@ to its number of open items, most used first, `reference` and `runbooks` are lis
 
 Local entries waiting in the checkout are not part of this block. The plugin's session
 start reports them from `local sync` (see [SessionStart](plugin.md#sessionstart)).
+
+`inject` is a deprecated name for this command, and `--command` for `--cli-name`. Both
+still work for older plugins.
 
 ## `sessionmemory reindex`
 

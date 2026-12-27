@@ -61,7 +61,7 @@ def test_search_json_carries_distance(workspace):
 def test_search_logs_flag_searches_the_logs_field(workspace):
     """Verify --logs searches logs and not learnings."""
     runner.invoke(app, ["new", "learning", "--title", "Learning", "--summary", "s"])
-    runner.invoke(app, ["log", "--session-id", "s", "--title", "Session", "--body", "b"])
+    runner.invoke(app, ["write-log", "--session-id", "s", "--title", "Session", "--body", "b"])
 
     payload = json.loads(runner.invoke(app, ["search", "q", "--logs", "--json"]).stdout)
 

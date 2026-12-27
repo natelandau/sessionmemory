@@ -1,4 +1,4 @@
-"""Tests for the inject command."""
+"""Tests for the session-context command."""
 
 from __future__ import annotations
 
@@ -30,11 +30,11 @@ def workspace(vault, tmp_path, monkeypatch):
     return vault, repo
 
 
-def test_inject_lists_titles_and_exits_zero(workspace):
-    """Verify inject prints the guidance and every learning's title."""
+def test_session_context_lists_titles_and_exits_zero(workspace):
+    """Verify session-context prints the guidance and every learning's title."""
     runner.invoke(app, ["new", "learning", "--title", "A learning", "--summary", "s"])
 
-    result = runner.invoke(app, ["inject", "--command", "/x/sessionmemory"])
+    result = runner.invoke(app, ["session-context", "--cli-name", "/x/sessionmemory"])
 
     assert result.exit_code == 0
     assert "## Using this vault" in result.stdout
@@ -42,11 +42,11 @@ def test_inject_lists_titles_and_exits_zero(workspace):
     assert "/x/sessionmemory search" in result.stdout
 
 
-def test_inject_json_names_the_same_fields_as_the_prose(workspace):
+def test_session_context_json_names_the_same_fields_as_the_prose(workspace):
     """Verify --json carries the guidance, titles, and open work the prose renders."""
     runner.invoke(app, ["new", "learning", "--title", "A learning", "--summary", "s"])
 
-    result = runner.invoke(app, ["inject", "--command", "/x/sessionmemory", "--json"])
+    result = runner.invoke(app, ["session-context", "--cli-name", "/x/sessionmemory", "--json"])
 
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
@@ -62,34 +62,47 @@ def test_inject_json_names_the_same_fields_as_the_prose(workspace):
     assert "/x/sessionmemory search" in payload["guidance"]
 
 
-def test_inject_tolerates_a_page_with_invalid_utf8(workspace):
-    """Verify inject exits 0 rather than crashing on a page saved with invalid UTF-8."""
+def test_session_context_tolerates_a_page_with_invalid_utf8(workspace):
+    """Verify session-context exits 0 rather than crashing on a page saved with invalid UTF-8."""
     vault, _ = workspace
     learnings = vault / "projects" / "demo" / "learnings"
     learnings.mkdir(parents=True, exist_ok=True)
     (learnings / "invalid.md").write_bytes(b"---\ntitle: t\nsummary: s\n---\n\xff\xfe\n")
 
-    result = runner.invoke(app, ["inject"])
+    result = runner.invoke(app, ["session-context"])
 
     assert result.exit_code == 0, result.output
 
 
-def test_inject_unregistered_fails(vault, tmp_path):
+def test_session_context_unregistered_fails(vault, tmp_path):
     """Verify an unregistered directory is refused, not injected empty."""
-    result = runner.invoke(app, ["inject", "--cwd", str(tmp_path)])
+    result = runner.invoke(app, ["session-context", "--cwd", str(tmp_path)])
 
     assert result.exit_code == 1
 
 
-def test_inject_names_the_cli_by_its_own_command_by_default(workspace):
-    """Verify the guidance spells the CLI as `sessionmemory` when no --command is given."""
-    result = runner.invoke(app, ["inject"])
+def test_session_context_names_the_cli_by_its_own_command_by_default(workspace):
+    """Verify the guidance spells the CLI as `sessionmemory` when no --cli-name is given."""
+    result = runner.invoke(app, ["session-context"])
 
     assert result.exit_code == 0
     assert "`sessionmemory search" in result.stdout
     assert "`vault search" not in result.stdout
 
 
-def test_inject_json_has_no_unadopted_local(workspace):
+def test_session_context_json_has_no_unadopted_local(workspace):
     """Verify --json no longer carries unadopted_local."""
-    assert "unadopted_local" not in json.loads(runner.invoke(app, ["inject", "--json"]).stdout)
+    assert "unadopted_local" not in json.loads(
+        runner.invoke(app, ["session-context", "--json"]).stdout
+    )
+
+
+def test_deprecated_inject_matches_session_context(workspace):
+    """Verify the name and flag older plugins pass give the same block."""
+    current = runner.invoke(app, ["session-context", "--cli-name", "/x/sessionmemory"])
+    older = runner.invoke(app, ["inject", "--command", "/x/sessionmemory"])
+
+    assert older.exit_code == 0
+    assert older.stderr == ""
+    assert "/x/sessionmemory search" in older.stdout
+    assert older.stdout == current.stdout
