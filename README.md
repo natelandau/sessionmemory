@@ -201,9 +201,9 @@ and the summary is what a search result shows. Both state the fact and not the t
 
 ## What a session sees
 
-`sessionmemory inject` prints the block a session starts with. This is the block for a
-project holding one learning, three specs, one reference doc, one runbook, and four open
-backlog items:
+`sessionmemory session-context` prints the block a session starts with. This is the block
+for a project holding one learning, three specs, one reference doc, one runbook, and four
+open backlog items:
 
 ```
 ## Using this vault
@@ -334,7 +334,7 @@ to the same block, so that each session reads the guidance itself:
 
 ```markdown
 - At the start of each session in a registered project, run
-  `sessionmemory inject --cwd .` and follow the guidance it prints.
+  `sessionmemory session-context --cwd .` and follow the guidance it prints.
 ```
 
 ## Get an agent's help with the vault

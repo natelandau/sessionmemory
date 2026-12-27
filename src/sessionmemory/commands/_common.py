@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import sys
@@ -52,8 +53,14 @@ class VersionedGroup(typer.core.TyperGroup):
         self, ctx: click_core.Context, args: list[str]
     ) -> tuple[str | None, click_core.Command | None, list[str]]:
         """Name the installed version and how to upgrade in an unknown command's error."""
+        group = self
+        if args and self.get_command(ctx, args[0]) is None:
+            # Typer suggests from every registered command, so the lookup that fails runs on
+            # a copy without the hidden, deprecated names.
+            group = copy.copy(self)
+            group.commands = {n: c for n, c in self.commands.items() if not c.hidden}
         try:
-            return super().resolve_command(ctx, args)
+            return super(VersionedGroup, group).resolve_command(ctx, args)
         except click_exceptions.UsageError as error:
             # Typer 0.27 raises a plain UsageError via ctx.fail with no typed signal for a miss.
             if args and self.get_command(ctx, args[0]) is None:

@@ -74,8 +74,8 @@ vault's history is never more than one session behind its files. If `vault.sync`
 the hook then syncs the vault with its remote, so the memory it injects includes the pages
 your other machines wrote. [Syncing the vault between machines](#syncing-the-vault-between-machines)
 describes the sync. Then it runs
-`sessionmemory inject` for the current directory and returns the block as additional
-context. It also records two things the sweep cannot recover later: the transcript path,
+`sessionmemory session-context` for the current directory and returns the block as
+additional context. It also records two things the sweep cannot recover later: the transcript path,
 so the sweep finds it after a `/clear`, and the commit the repository was on, so the
 session log reports the whole span.
 
@@ -129,8 +129,8 @@ No vault is reachable, so this session has no memory and nothing it does will be
 The hook's timeout is 240 seconds, and it budgets its own worst case: resolving the
 project root 5s, reading the head commit 5s, one version handshake 5s, the vault commit
 45s, the vault sync 130s, one registration check 5s, one exclude-list check 5s, one
-registration 5s, `sessionmemory local sync` 5s, and `sessionmemory inject` 25s, which is
-235 seconds in all. The sync counts only when `vault.sync` is on. Injection reads no index and
+registration 5s, `sessionmemory local sync` 5s, and `sessionmemory session-context` 25s,
+which is 235 seconds in all. The sync counts only when `vault.sync` is on. Injection reads no index and
 loads no model, so a first session never waits on the embedding model download.
 
 #### Syncing local files
@@ -415,8 +415,8 @@ is recorded as nothing at all. Then it does four jobs, in order:
    hand outside the repository, or something an outside party did. A session that only
    changed code gets no log, because its commits and pull request record the work. The
    log has one `## Summary` section of short dated blocks. It is written through
-   `sessionmemory log`, which replaces the page's whole body on every call. The page is
-   titled with the date and clock time the session began, in local time, so two
+   `sessionmemory write-log`, which replaces the page's whole body on every call. The page
+   is titled with the date and clock time the session began, in local time, so two
    sessions on one day are told apart by when each started.
 
 Most sessions produce nothing for jobs 1 to 3, and many produce no log. That is the

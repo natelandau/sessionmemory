@@ -10,14 +10,14 @@ from sessionmemory.commands import delete as delete_commands
 from sessionmemory.commands import doctor as doctor_commands
 from sessionmemory.commands import export as export_commands
 from sessionmemory.commands import init as init_commands
-from sessionmemory.commands import inject as inject_commands
 from sessionmemory.commands import local as local_commands
-from sessionmemory.commands import log as log_commands
 from sessionmemory.commands import new as new_commands
 from sessionmemory.commands import path as path_commands
 from sessionmemory.commands import project
 from sessionmemory.commands import reindex as reindex_commands
 from sessionmemory.commands import search as search_commands
+from sessionmemory.commands import session_context as session_context_commands
+from sessionmemory.commands import write_log as write_log_commands
 from sessionmemory.commands._common import VersionedGroup, emit_value
 
 if TYPE_CHECKING:
@@ -126,12 +126,17 @@ app.command(
     help="Write this project's learnings or logs as a .memoryfield.zip.",
     rich_help_panel=MAINTENANCE,
 )(export_commands.export_command)
-app.command("inject", help="Print the block a session starts with.", rich_help_panel=PLUGIN)(
-    inject_commands.inject_command
-)
 app.command(
-    "log", help="Write this session's log page, replacing its body.", rich_help_panel=PLUGIN
-)(log_commands.log_command)
+    "session-context", help="Print the block a session starts with.", rich_help_panel=PLUGIN
+)(session_context_commands.session_context_command)
+app.command(
+    "write-log", help="Write this session's log page, replacing its body.", rich_help_panel=PLUGIN
+)(write_log_commands.write_log_command)
+
+# Deprecated names, which a plugin older than the CLI on PATH still calls. They print no
+# warning, since only that plugin's hooks and its sweep would see one.
+app.command("inject", hidden=True)(session_context_commands.session_context_command)
+app.command("log", hidden=True)(write_log_commands.write_log_command)
 
 
 def main() -> None:

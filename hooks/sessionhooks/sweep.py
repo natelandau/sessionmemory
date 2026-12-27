@@ -568,7 +568,7 @@ class Sweep:
         return target, prompt
 
     def _log_command(self, job: SweepJob, *, title: str = "") -> str:
-        """Build the `sessionmemory log` command line, complete except for the body.
+        """Build the `sessionmemory write-log` command line, complete except for the body.
 
         The body is the one thing the model composes rather than runs, because the
         summary does not exist until it writes one, and it arrives on stdin through
@@ -580,7 +580,7 @@ class Sweep:
         """
         args = [
             self.vault.command if self.vault else "",
-            "log",
+            "write-log",
             "--session-id",
             job.session_id,
             "--cwd",
@@ -638,11 +638,11 @@ class Sweep:
     def _existing_log(self, target: Target, session_id: str) -> str:
         """This session's log body, with no frontmatter, or '' when it has none yet.
 
-        `sessionmemory log` replaces the body on every call, so a second sweep of one
+        `sessionmemory write-log` replaces the body on every call, so a second sweep of one
         session has to resend everything the first sweep wrote. The frontmatter block
         is stripped before returning, since this text is interpolated straight into a
         template the model is told to carry forward into the new body, and frontmatter
-        carried into a note's body corrupts it on the next `sessionmemory log`.
+        carried into a note's body corrupts it on the next `sessionmemory write-log`.
         """
         found = self._find_log(target, session_id)
         return _strip_frontmatter(found[1]) if found else ""

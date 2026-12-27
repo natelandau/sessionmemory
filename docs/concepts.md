@@ -361,9 +361,9 @@ migration is needed.
 
 ## What a session receives
 
-`sessionmemory inject` prints one block: a fixed guidance section that says how to read
-and write the vault, then the title of every learning the project holds, then the name of
-every reference doc and every runbook, then a count of open backlog items by topic and a count of specs. No
+`sessionmemory session-context` prints one block: a fixed guidance section that says
+how to read and write the vault, then the title of every learning the project holds, then
+the name of every reference doc and every runbook, then a count of open backlog items by topic and a count of specs. No
 summaries, no bodies, no triggers.
 
 Specs are counted rather than listed because a spec outlives the work it describes. A
@@ -425,8 +425,8 @@ A tool that reads only the `pages` table still gets a valid index.
 
 `index.md` and `listing.md` are optional, and this vault writes neither. That is a choice
 rather than a deviation. Nothing here is distributed as a field with an introduction, and
-`sessionmemory inject` pushes titles over a separate channel rather than cataloguing them
-in a file.
+`sessionmemory session-context` pushes titles over a separate channel rather than cataloguing
+them in a file.
 
 Two more places differ from the design spec for this vault, and the code is the
 authority: the registry file is `_system/registry.toml` rather than `projects.toml`, and

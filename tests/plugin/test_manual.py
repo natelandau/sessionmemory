@@ -112,7 +112,7 @@ def test_begin_renders_the_manual_prompt(manual_factory, target: Target) -> None
     # Then the prompt is the manual variant with a complete log command
     assert str(target.project_dir) in prompt
     assert "<transcript>" not in prompt
-    log_line = next(line for line in prompt.splitlines() if " log --session-id " in line)
+    log_line = next(line for line in prompt.splitlines() if " write-log --session-id " in line)
     assert "sess-42" in log_line
     assert "--title" in log_line
 

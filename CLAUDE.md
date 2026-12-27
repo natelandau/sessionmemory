@@ -99,8 +99,8 @@ section. When ruff requires such a section, pass an explicit `help=` at registra
 - Anything a caller parses goes through `_common.emit_json` or `_common.emit_value`,
   never `pp.console().print*`. Rich styles output even off a terminal (`FORCE_COLOR`),
   and one escape sequence breaks a payload or a `cd "$(...)"`. This covers every `--json`
-  payload, `search`, `inject`, the path every `new` command and `log` print, `path`,
-  and the `local` subcommands.
+  payload, `search`, `session-context`, the path every `new` command and `write-log` print,
+  `path`, and the `local` subcommands.
 - `tests/integration/test_cli_machine_output.py` checks this in a subprocess with color
   forced. `CliRunner` cannot, since the console picks its color system at import.
 - `pp.info` prints to stdout, so it corrupts output a caller parses. A note printed
@@ -215,7 +215,7 @@ copy by pasting the command's real output.
 - `bin/sessionmemory` is the only thing allowed to invoke `uv`.
 - `.claude-plugin/plugin.json` and `pyproject.toml` share a version, bumped together by
   commitizen `version_files`.
-- `sessionmemory log` replaces the whole body on every call, which is why the sweep is
+- `sessionmemory write-log` replaces the whole body on every call, which is why the sweep is
   handed the existing log first.
 - `hooks/prompts/sweep.md` is the one statement of the sweep's rules for both runs;
   `<!-- headless -->` and `<!-- manual -->` blocks are kept for one kind and dropped for
@@ -291,6 +291,6 @@ name, never a stale meaning.
 
 - Google-style docstrings, type hints on every signature
 - Agent-facing text that ships is code, not docs: `lib/agent_skill.md`, the `--prompt`
-  text, the `inject` guidance block, `skills/`, `agents/`, and `hooks/prompts/`. Type a
-  commit that changes it `feat`, `fix`, or `refactor` by its effect on agent behavior,
+  text, the `session-context` guidance block, `skills/`, `agents/`, and `hooks/prompts/`.
+  Type a commit that changes it `feat`, `fix`, or `refactor` by its effect on agent behavior,
   never `docs`. `docs` covers `README.md`, `docs/`, and this file.

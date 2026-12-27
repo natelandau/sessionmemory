@@ -44,7 +44,7 @@ def test_a_built_field_conforms(workspace):
     )
     assert (
         runner.invoke(
-            app, ["log", "--session-id", "s", "--title", "Session", "--body", "b"]
+            app, ["write-log", "--session-id", "s", "--title", "Session", "--body", "b"]
         ).exit_code
         == 0
     )

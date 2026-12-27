@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 HEADLESS_ENV = "SESSIONMEMORY_HEADLESS"
 # The log's title, handed to the model's environment because a model asked to type
-# it rewrites it. `sessionmemory log` reads the same name; hooks import nothing from src.
+# it rewrites it. `sessionmemory write-log` reads the same name; hooks import nothing from src.
 LOG_TITLE_ENV = "SESSIONMEMORY_LOG_TITLE"
 # A key reserved for the sweep, so its usage bills separately from the session's own login.
 SWEEP_API_KEY_ENV = "SESSIONMEMORY_ANTHROPIC_API_KEY"

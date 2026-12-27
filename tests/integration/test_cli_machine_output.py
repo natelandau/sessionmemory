@@ -84,9 +84,9 @@ def colored(tmp_path):
         ),
         pytest.param(["search", "anything", "--json"], id="search"),
         pytest.param(["search", "anything", "--specs", "--json"], id="search-specs"),
-        pytest.param(["inject", "--json"], id="inject"),
+        pytest.param(["session-context", "--json"], id="session-context"),
         pytest.param(["reindex", "--json"], id="reindex"),
-        pytest.param(["log", "--session-id", "s", "--title", "t", "--json"], id="log"),
+        pytest.param(["write-log", "--session-id", "s", "--title", "t", "--json"], id="write-log"),
     ],
 )
 def test_json_output_is_parseable_in_a_colored_shell(colored, arguments):
@@ -129,10 +129,12 @@ def test_new_prose_output_is_unstyled_in_a_colored_shell(colored, arguments):
     assert Path(lines[-1]).is_file()
 
 
-def test_log_prose_output_is_unstyled_in_a_colored_shell(colored):
-    """Verify log prints the bare path of the page it wrote where color is forced."""
+def test_write_log_prose_output_is_unstyled_in_a_colored_shell(colored):
+    """Verify write-log prints the bare path of the page it wrote where color is forced."""
     env, project = colored
-    result = _run(env, "log", "--session-id", "s", "--title", "prose log", "--cwd", str(project))
+    result = _run(
+        env, "write-log", "--session-id", "s", "--title", "prose log", "--cwd", str(project)
+    )
 
     assert result.returncode == 0
     assert ESCAPE not in result.stdout
@@ -215,8 +217,8 @@ def test_prose_for_a_person_keeps_its_styling(colored):
     assert ESCAPE in result.stdout + result.stderr
 
 
-def test_inject_and_search_prose_stay_unstyled_and_unwrapped(colored):
-    """Emit `inject` and `search` prose unstyled, with a long path kept on one line.
+def test_session_context_and_search_prose_stay_unstyled_and_unwrapped(colored):
+    """Emit `session-context` and `search` prose unstyled, with a long path kept on one line.
 
     Both go through `emit_value`, which a caller redirects or parses whole rather than
     reads on a screen, so an escape sequence or a soft-wrapped path defeats them the
@@ -239,9 +241,9 @@ def test_inject_and_search_prose_stay_unstyled_and_unwrapped(colored):
     assert created.returncode == 0
     page_path = json.loads(created.stdout)["path"]
 
-    inject_result = _run(env, "inject", "--cwd", str(project))
-    assert inject_result.returncode == 0
-    assert ESCAPE not in inject_result.stdout
+    context_result = _run(env, "session-context", "--cwd", str(project))
+    assert context_result.returncode == 0
+    assert ESCAPE not in context_result.stdout
 
     # The stub embeds a query identical to the page's text at distance 0, a hit under any
     # cutoff. `--` keeps the page's leading `---` from reading as an option.
