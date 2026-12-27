@@ -1,3 +1,9 @@
+## v0.28.0 (2026-12-27)
+
+### Feat
+
+- **sweep**: sweep a conversation once, when it ends (#47)
+
 ## v0.27.0 (2026-12-14)
 
 ### Feat
