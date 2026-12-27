@@ -247,11 +247,11 @@ class ClaudeRunner:
         )
 
     def _execute(
-        self, prompt: str, *, cwd: str, env: Mapping[str, str], reduced_startup: bool = True
+        self, args: list[str], prompt: str, *, cwd: str, env: Mapping[str, str]
     ) -> subprocess.CompletedProcess[str]:
         """Run `claude -p` once, raising whatever `subprocess.run` raises."""
         return subprocess.run(  # noqa: S603 - args are build_args, not user input
-            self._build_args(reduced_startup=reduced_startup),
+            args,
             input=prompt,
             capture_output=True,
             text=True,
@@ -279,13 +279,15 @@ class ClaudeRunner:
         """
         env = build_env(base=os.environ, extra={**self.extra_env, **(extra_env or {})})
         try:
-            proc = self._execute(prompt, cwd=cwd, env=env)
+            proc = self._execute(self._build_args(), prompt, cwd=cwd, env=env)
             if proc.returncode != 0 and SAFE_MODE_REJECTED in (proc.stderr or ""):
                 _log.warning(
                     "claude has no --safe-mode, so this sweep starts with the full setup; "
                     "update Claude Code to make sweeps cheaper"
                 )
-                proc = self._execute(prompt, cwd=cwd, env=env, reduced_startup=False)
+                proc = self._execute(
+                    self._build_args(reduced_startup=False), prompt, cwd=cwd, env=env
+                )
         except subprocess.TimeoutExpired as exc:
             tools, _ = parse_stream_json(partial_stream(exc.stdout))
             return RunResult(

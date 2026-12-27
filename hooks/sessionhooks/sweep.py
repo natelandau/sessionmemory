@@ -33,6 +33,7 @@ from sessionhooks.failed_sweeps import FailedSweep, FailedSweeps, existing_folde
 from sessionhooks.guard import Target, WriteGuard
 from sessionhooks.locks import Lock, any_in_progress
 from sessionhooks.runner import LOG_TITLE_ENV, ClaudeRunner
+from sessionhooks.shape import is_debris
 from sessionhooks.store import Store, git_safe_env
 from sessionhooks.sync import sync_vault
 from sessionhooks.vaultcli import (
@@ -331,19 +332,20 @@ def _frontmatter_value(path: Path, key: str) -> str:
 
 def _learning_line(path: Path) -> str:
     """One learning as the sweep's list shows it, by path alone when it has no readable title."""
-    about = [value for key in ("title", "summary") if (value := _frontmatter_value(path, key))]
-    return f"- learnings/{path.name}" + (f": {' | '.join(about)}" if about else "")
+    values = (_frontmatter_value(path, "title"), _frontmatter_value(path, "summary"))
+    about = " | ".join(filter(None, values))
+    return f"- learnings/{path.name}: {about}" if about else f"- learnings/{path.name}"
 
 
 def _backlog_lines(text: str) -> list[str]:
     """Each kind heading and item title line of a backlog, marking the items that have detail."""
     lines = [line for line in text.splitlines() if line.strip()]
     listed: list[str] = []
-    for index, line in enumerate(lines):
+    for line, following in zip(lines, [*lines[1:], ""], strict=True):
         if line.startswith("## "):
             listed.append(f"#{line}")
         elif line.startswith("- "):
-            has_detail = index + 1 < len(lines) and lines[index + 1][:1].isspace()
+            has_detail = following[:1].isspace()
             listed.append(f"{line} (has detail)" if has_detail else line)
     return listed
 
@@ -873,7 +875,9 @@ class Sweep:
         """
         sections: list[str] = []
         if target.learnings_dir.is_dir():
-            pages = sorted(target.learnings_dir.glob("*.md"))
+            pages = sorted(
+                path for path in target.learnings_dir.glob("*.md") if not is_debris(path.name)
+            )
             heading = f"## learnings/ ({len(pages)} pages)"
             sections.append("\n".join([heading, *map(_learning_line, pages)]))
         with contextlib.suppress(OSError):

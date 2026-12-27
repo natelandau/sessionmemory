@@ -1361,6 +1361,16 @@ def test_existing_memory_lists_a_learning_it_cannot_read(tmp_path: Path, content
     assert "- learnings/a.md" in sweep._existing_memory(target).splitlines()
 
 
+def test_existing_memory_leaves_out_sync_conflict_copies(tmp_path: Path) -> None:
+    """Verify a sync tool's stale copy is not offered as a learning the sweep could refine."""
+    sweep, target = _sweep_with_data(tmp_path)
+    (target.learnings_dir / "a.sync-conflict-20261227-101010-ABCDEFG.md").write_text(
+        "---\ntitle: Stale copy\n---\n", encoding="utf-8"
+    )
+
+    assert "Stale copy" not in sweep._existing_memory(target)
+
+
 def test_existing_memory_has_no_size_limit(tmp_path: Path) -> None:
     """Verify the last page of a large field is listed, so no page can be duplicated unseen."""
     sweep, target = _sweep_with_data(tmp_path)

@@ -70,8 +70,8 @@ as your last line.
 
 `<existing-memory>` lists every learning by path, title, and summary, and every backlog
 item by its title line. It does not hold their full text. Compare each candidate with
-the list, and search the pages for its distinctive words:
-`grep -il "<term>" learnings/*.md`. Read every page that could hold the fact before you
+the list, and search the pages for the distinctive words of every candidate in one
+command: `grep -ioE "<term>|<term>" learnings/*.md | sort -u`. Read every page that could hold the fact before you
 write or refine one. A fact already recorded is refined in place with
 Edit, never written a second time. Refining replaces the old condition with the
 one that holds now; a page never says "formerly" or "used to", since git holds
