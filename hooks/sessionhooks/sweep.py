@@ -1,7 +1,7 @@
 """The end-of-session memory sweep: gate, detach, run, validate, commit.
 
-The gate runs inline in the SessionEnd/PreCompact hook: it resolves the transcript,
-windows it since the last compaction or finished manual sweep, drops system/hook noise, and yields a SweepJob
+The gate runs inline in the SessionEnd hook: it resolves the transcript, windows it
+since the last finished manual sweep, drops system/hook noise, and yields a SweepJob
 only when the session clears every floor in `_shortfall`. The heavy `claude -p` pass
 runs in a double-forked daemon that outlives session teardown. The daemon takes a
 per-project `flock` before it runs, so a second sweep for the same project queues
@@ -62,8 +62,13 @@ RESULT_TEXT_CHARS = 300
 # a diagnostic only: nothing reads it back, and a model that forgets it simply
 # leaves a sweep that recorded nothing looking like any other quiet sweep.
 NOTHING_TO_RECORD = "SESSIONMEMORY-NOTHING-TO-RECORD"
+# Set to an off value by whatever starts a session that must not be swept, such as an
+# agent opening one to do part of a plan. It leaves the other hooks running.
+SWEEP_ENABLED_ENV = "SESSIONMEMORY_SWEEP_ENABLED"
+SWEEP_OFF_VALUES = frozenset({"false", "0"})
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "sweep.md"
 CRITERIA_PATH = Path(__file__).resolve().parent.parent / "prompts" / "_capture-criteria.md"
+EARLIER_MESSAGES_PROMPT_PATH = PROMPT_PATH.with_name("_earlier-messages.md")
 
 
 @dataclass(slots=True)
@@ -279,7 +284,7 @@ def _log_summary(path: Path) -> str:
 
 
 class Sweep:
-    """The boundary-capture pipeline: gate -> detach -> run -> validate."""
+    """The memory sweep pipeline: gate -> detach -> run -> validate."""
 
     def __init__(
         self,
@@ -341,6 +346,15 @@ class Sweep:
         )
         return f"below threshold ({counts})" if short else None
 
+    def _refusal(self, event: dict[str, Any]) -> str | None:
+        """Why this event may never start a sweep, or None, without reading the transcript."""
+        if self.env.get(SWEEP_ENABLED_ENV, "").strip().lower() in SWEEP_OFF_VALUES:
+            return f"disabled by {SWEEP_ENABLED_ENV}"
+        # The event carries the main conversation's transcript, not the subagent's.
+        if event.get("agent_id"):
+            return "subagent"
+        return None
+
     def _gate(self, event: dict[str, Any]) -> SweepJob | None:
         """Return a SweepJob, or None when the session is not worth sweeping.
 
@@ -350,12 +364,19 @@ class Sweep:
         is indistinguishable from a hook that never ran.
         """
         try:
+            refusal = self._refusal(event)
+            if refusal is not None:
+                _log.info("sweep skipped: %s", refusal)
+                return None
             transcript_path = event.get("transcript_path") or self.store.read_transcript_pointer()
             if not transcript_path:
                 _log.info("sweep skipped: no transcript")
                 return None
             entries = transcript.read_entries(transcript_path)
-            window = transcript.window_since_boundary(entries)
+            if transcript.is_headless_session(entries):
+                _log.info("sweep skipped: headless session")
+                return None
+            window = transcript.window_since_manual_sweep(entries)
             shortfall = self._shortfall(window)
             if shortfall is not None:
                 _log.info("sweep skipped: %s", shortfall)
@@ -366,7 +387,7 @@ class Sweep:
                 cwd=str(event.get("cwd") or Path.cwd()),
                 session_id=session_id,
                 # Read from every entry rather than the window: the bridge entry is
-                # written at the top of the transcript, before any compaction.
+                # written at the top of the transcript, before any manual sweep.
                 session_url=transcript.session_url(entries),
                 started=transcript.session_start(entries),
             )
@@ -425,12 +446,15 @@ class Sweep:
             return f"project payload lacked {missing}"
         return target, self._log_command(job, title=title)
 
-    def compose(self, job: SweepJob, *, manual: bool = False) -> tuple[Target, str] | str:
+    def compose(
+        self, job: SweepJob, *, manual: bool = False, earlier_messages: Path | None = None
+    ) -> tuple[Target, str] | str:
         """Resolve where this sweep writes and render its prompt, or say why it cannot run.
 
         `manual` renders for a sweep run in the user's own session: the template's
         manual passages, no transcript, since that agent saw the conversation, and the
         log's title on the command line, since no environment carries it there.
+        `earlier_messages` is the file holding what that agent lost to a compaction.
         """
         prepared = self._prepare(job, title=_log_moment(job.started) if manual else "")
         if isinstance(prepared, str):
@@ -449,6 +473,11 @@ class Sweep:
             vault_cli=self.vault.command if self.vault else "",
             repo=job.cwd,
             project_dir=str(target.project_dir),
+            earlier_messages=_render_template(
+                EARLIER_MESSAGES_PROMPT_PATH, earlier_messages_path=str(earlier_messages)
+            )
+            if earlier_messages
+            else "",
             log_command=log_command,
             nothing_sentinel=NOTHING_TO_RECORD,
             changes=self._changes(job),
@@ -678,8 +707,7 @@ def run_sweep(
 
     Returns True only when a sweep worker was spawned.
 
-    The single wiring point both `sessionend.py` and `precompact.py` call, so the
-    thin scripts don't duplicate construction.
+    Holds the construction so that `sessionend.py` stays a thin script.
 
     `store` lets a caller that already resolved one for its own log line pass it
     straight through: `Store.for_cwd` runs a git call, and a hook that already paid

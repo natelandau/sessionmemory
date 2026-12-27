@@ -17,7 +17,6 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
-import precompact  # ty: ignore[unresolved-import]
 import pytest
 import sessionend  # ty: ignore[unresolved-import]
 import sessionstart  # ty: ignore[unresolved-import]
@@ -931,40 +930,39 @@ def test_sessionstart_logs_the_no_vault_case(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# SessionEnd / PreCompact (sweep) - never spawns a real worker
+# SessionEnd (sweep) - never spawns a real worker
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("stage", ["sessionend", "precompact"])
-def test_sweep_headless_guard_short_circuits(stage: str, tmp_path: Path) -> None:
+def test_sweep_headless_guard_short_circuits(tmp_path: Path) -> None:
     """Verify the headless guard makes the sweep scripts exit 0 silently with no side effects."""
     # Given the headless guard set
     proj = tmp_path / "proj"
     proj.mkdir()
     env = {**_isolated_env(tmp_path, proj), "SESSIONMEMORY_HEADLESS": "1"}
     # When the sweep script runs
-    proc = _run(stage, {"cwd": str(proj)}, env)
+    proc = _run("sessionend", {"cwd": str(proj)}, env)
     # Then it exits cleanly, emits nothing, and the hooks log stays empty
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == ""
     assert _hooks_log(tmp_path) == ""
 
 
-@pytest.mark.parametrize("stage", ["sessionend", "precompact"])
-def test_sweep_below_threshold_does_not_spawn(stage: str, tmp_path: Path) -> None:
+def test_sweep_below_threshold_does_not_spawn(tmp_path: Path) -> None:
     """Verify a below-threshold transcript exits 0 without spawning a worker."""
     # Given no transcript (0 meaningful exchanges), no vault, and no headless guard
     proj = tmp_path / "proj"
     proj.mkdir()
     # When the sweep script runs
-    proc = _run(stage, {"cwd": str(proj), "transcript_path": ""}, _isolated_env(tmp_path, proj))
+    proc = _run(
+        "sessionend", {"cwd": str(proj), "transcript_path": ""}, _isolated_env(tmp_path, proj)
+    )
     # Then it exits cleanly and the hooks log names why nothing ran
     assert proc.returncode == 0, proc.stderr
     assert "sweep skipped: no vault" in _hooks_log(tmp_path)
 
 
-@pytest.mark.parametrize("stage", ["sessionend", "precompact"])
-def test_sweep_disabled_exits_without_gating(stage: str, tmp_path: Path) -> None:
+def test_sweep_disabled_exits_without_gating(tmp_path: Path) -> None:
     """Verify a config with sweep disabled exits 0 before any gating."""
     # Given a project config turning the sweep off
     proj = tmp_path / "proj"
@@ -973,7 +971,9 @@ def test_sweep_disabled_exits_without_gating(stage: str, tmp_path: Path) -> None
         "[sweep]\nenabled = false\n", encoding="utf-8"
     )
     # When the sweep script runs
-    proc = _run(stage, {"cwd": str(proj), "transcript_path": ""}, _isolated_env(tmp_path, proj))
+    proc = _run(
+        "sessionend", {"cwd": str(proj), "transcript_path": ""}, _isolated_env(tmp_path, proj)
+    )
     # Then it exits cleanly with no side effects
     assert proc.returncode == 0, proc.stderr
     assert "sweep skipped: disabled" in _hooks_log(tmp_path)
@@ -1129,7 +1129,7 @@ def test_a_hook_with_a_bad_transcript_path_still_exits_zero_and_logs(tmp_path: P
     assert "sweep skipped" in text
 
 
-@pytest.mark.parametrize("hook", [sessionstart, sessionend, precompact])
+@pytest.mark.parametrize("hook", [sessionstart, sessionend])
 def test_a_crash_inside_a_hook_reaches_the_log_with_its_traceback(
     hook: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1152,7 +1152,7 @@ def test_a_crash_inside_a_hook_reaches_the_log_with_its_traceback(
     assert "RuntimeError: kaboom" in text
 
 
-@pytest.mark.parametrize("hook", [sessionstart, sessionend, precompact])
+@pytest.mark.parametrize("hook", [sessionstart, sessionend])
 def test_begin_raising_still_returns_from_main_without_raising(
     hook: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

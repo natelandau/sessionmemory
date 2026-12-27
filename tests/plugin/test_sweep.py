@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import errno
-import json
 import os
 import re
 import shutil
@@ -30,6 +29,9 @@ from sessionmemory.lib.frontmatter import serialize
 from tests._env import clean_environ
 from tests.plugin._git_factory import git, remote_with_clones
 from tests.plugin._store_factory import store_at
+from tests.plugin._transcript_factory import compaction as _compaction
+from tests.plugin._transcript_factory import user as _user
+from tests.plugin._transcript_factory import write_transcript as _write_transcript
 from tests.plugin.conftest import capture_hooks_log, hooks_log_text
 
 if TYPE_CHECKING:
@@ -413,10 +415,6 @@ def test_any_in_progress_skips_the_excepted_lock(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _user(text: str) -> dict:
-    return {"type": "user", "message": {"role": "user", "content": text}}
-
-
 def _assistant(text: str) -> dict:
     return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
 
@@ -427,10 +425,6 @@ def _meaningful(n: int) -> list[dict]:
     return [
         _user(f"u{i} " + "detail " * 40) if i % 2 == 0 else _assistant(f"a{i}") for i in range(n)
     ]
-
-
-def _write_transcript(path: Path, entries: list[dict]) -> None:
-    path.write_text("\n".join(json.dumps(e) for e in entries) + "\n", encoding="utf-8")
 
 
 def test_gate_below_threshold_returns_none(tmp_path: Path) -> None:
@@ -467,13 +461,20 @@ def _manual_sweep_turn() -> list[dict]:
     ]
 
 
-def test_gate_skips_a_session_already_swept_by_hand(tmp_path: Path) -> None:
+@pytest.mark.parametrize("compacted", [False, True])
+def test_gate_skips_a_session_already_swept_by_hand(tmp_path: Path, compacted: bool) -> None:
     """Verify a finished manual sweep leaves only the short tail after it to judge."""
     # Given a long session, a finished manual sweep, then one more exchange
     hooks_log = capture_hooks_log(tmp_path)
     store = store_at(tmp_path)
     t_file = tmp_path / "swept.jsonl"
-    entries = [*_meaningful(20), *_manual_sweep_turn(), _user("thanks"), _assistant("bye")]
+    entries = [
+        *_meaningful(20),
+        *(_compaction() if compacted else []),
+        *_manual_sweep_turn(),
+        _user("thanks"),
+        _assistant("bye"),
+    ]
     _write_transcript(t_file, entries)
     sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]))
 
@@ -483,6 +484,23 @@ def test_gate_skips_a_session_already_swept_by_hand(tmp_path: Path) -> None:
     # Then the sweep is skipped as below threshold
     assert result is None
     assert "sweep skipped: below threshold (exchanges 2/" in hooks_log_text(hooks_log)
+
+
+def test_gate_counts_the_work_before_a_compaction(tmp_path: Path) -> None:
+    """Verify a session that compacted near its end is still swept, over all of it."""
+    # Given a long session that compacted just before one last exchange
+    t_file = tmp_path / "compacted.jsonl"
+    _write_transcript(
+        t_file, [*_meaningful(20), *_compaction(), _user("thanks"), _assistant("bye")]
+    )
+    sweep = Sweep(store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]))
+
+    # When gating
+    job = sweep._gate({"cwd": str(tmp_path), "transcript_path": str(t_file)})
+
+    # Then the window holds both sides of the compaction and not its summary
+    assert job is not None
+    assert len(sweep_mod.transcript.meaningful_messages(job.window)) == 22
 
 
 def test_gate_sweeps_only_the_work_after_a_manual_sweep(tmp_path: Path) -> None:
@@ -500,6 +518,71 @@ def test_gate_sweeps_only_the_work_after_a_manual_sweep(tmp_path: Path) -> None:
     # Then the job's window is the later work alone
     assert job is not None
     assert job.window == after
+
+
+def test_gate_skips_a_subagent_event(tmp_path: Path) -> None:
+    """Verify a hook that fires inside a subagent never sweeps the main conversation."""
+    # Given a session long enough to sweep, and an event raised inside a subagent
+    hooks_log = capture_hooks_log(tmp_path)
+    t_file = tmp_path / "main.jsonl"
+    _write_transcript(t_file, _meaningful(20))
+    sweep = Sweep(store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]))
+
+    # When gating
+    job = sweep._gate({"cwd": str(tmp_path), "transcript_path": str(t_file), "agent_id": "a1"})
+
+    # Then it is skipped with its own reason
+    assert job is None
+    assert "sweep skipped: subagent" in hooks_log_text(hooks_log)
+
+
+@pytest.mark.parametrize(
+    ("entrypoints", "swept"),
+    [(("sdk-cli",), False), (("cli",), True), (("sdk-cli", "cli"), True), ((), True)],
+)
+def test_gate_skips_only_a_session_that_was_always_headless(
+    tmp_path: Path, entrypoints: tuple[str, ...], swept: bool
+) -> None:
+    """Verify a `claude -p` run is skipped, unless a person later continued it."""
+    # Given a long session whose entries came from the given entrypoints in turn
+    hooks_log = capture_hooks_log(tmp_path)
+    entries = _meaningful(20)
+    if entrypoints:
+        entries = [
+            {**entry, "entrypoint": entrypoints[i % len(entrypoints)]}
+            for i, entry in enumerate(entries)
+        ]
+    t_file = tmp_path / "session.jsonl"
+    _write_transcript(t_file, entries)
+    sweep = Sweep(store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]))
+
+    # When gating
+    job = sweep._gate({"cwd": str(tmp_path), "transcript_path": str(t_file)})
+
+    # Then only a wholly headless session is skipped
+    assert (job is not None) is swept
+    assert ("sweep skipped: headless session" in hooks_log_text(hooks_log)) is not swept
+
+
+@pytest.mark.parametrize(
+    ("value", "swept"), [("false", False), ("0", False), ("true", True), ("", True)]
+)
+def test_gate_obeys_the_sweep_variable(tmp_path: Path, value: str, swept: bool) -> None:
+    """Verify whatever starts a session can turn its automatic sweep off, and only off."""
+    # Given a long session started with the variable set
+    hooks_log = capture_hooks_log(tmp_path)
+    t_file = tmp_path / "lane.jsonl"
+    _write_transcript(t_file, _meaningful(20))
+    env = {"SESSIONMEMORY_SWEEP_ENABLED": value}
+    sweep = Sweep(store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]), env=env)
+
+    # When gating
+    job = sweep._gate({"cwd": str(tmp_path), "transcript_path": str(t_file)})
+
+    # Then only an off value stops the sweep, and the log says what did
+    reason = "sweep skipped: disabled by SESSIONMEMORY_SWEEP_ENABLED"
+    assert (job is not None) is swept
+    assert (reason in hooks_log_text(hooks_log)) is not swept
 
 
 def test_run_job_without_a_runner_is_skipped(tmp_path: Path) -> None:
@@ -691,7 +774,7 @@ def test_gate_returns_none_on_an_unexpected_error(
         message = "boom"
         raise RuntimeError(message)
 
-    monkeypatch.setattr(sweep_mod.transcript, "window_since_boundary", _raise)
+    monkeypatch.setattr(sweep_mod.transcript, "window_since_manual_sweep", _raise)
 
     # When gating
     result = sweep._gate({"cwd": str(tmp_path), "transcript_path": str(t_file)})
@@ -742,7 +825,7 @@ def test_trigger_never_raises_when_the_gate_itself_blows_up(
         message = "boom"
         raise RuntimeError(message)
 
-    monkeypatch.setattr(sweep_mod.transcript, "window_since_boundary", _raise)
+    monkeypatch.setattr(sweep_mod.transcript, "window_since_manual_sweep", _raise)
 
     # When triggering
     started = sweep.trigger({"cwd": str(tmp_path), "transcript_path": str(t_file)})

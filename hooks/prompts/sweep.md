@@ -17,6 +17,7 @@ deferred work, and `logs/` holds session logs. You may edit anything in
 that folder, except `local/` and a top-level `CLAUDE.local.md`, and nothing else
 in the vault. Wherever these instructions say the
 transcript, read this conversation.
+{{earlier_messages}}
 <!-- /manual -->
 
 {{capture_criteria}}
@@ -118,6 +119,15 @@ for the user to run, and a note to add to a spec, CLAUDE.md, a rules file, or ot
 agent instructions. A decision no spec records goes in the session log (job 4), and
 a fact worth keeping is a learning (job 1).
 
+A session can be swept again long after it deferred some work, so the transcript can
+hold work that was finished or declined later. Before adding an item:
+
+- Search the code in `{{repo}}` and `git -C {{repo}} log --oneline` for the work. If it
+  is done, do not add the item.
+- Run `git log --oneline -S"<distinctive term>" -- backlog.md` in this project's folder.
+  If it prints a commit and `backlog.md` no longer holds the item, someone removed it:
+  do not add it again.
+
 Keep the title to one short sentence. The detail is optional; drop `--detail-file -`
 and the heredoc when there is none. Use it for the context a later session needs to
 start the work without this transcript, such as the file involved, the reason, or an
@@ -203,13 +213,16 @@ EOF
 `--body-file -` reads the body from stdin, so quoting, backticks, and length
 cannot corrupt it the way passing it as a `--body` argument can.
 
-The body you pass replaces the page's entire body. A long session is swept more
-than once, so anything you leave out is lost. The body is one section,
-`## Summary`: every dated block under `## Summary` in the existing log below,
-carried forward word for word, then one new dated block for this sweep. Drop any
-other section the existing log holds. The new block holds only the items from the
-list above, in a few short lines each. Leave out which files changed and how the
-code works.
+The body you pass replaces the page's entire body, so anything you leave out is
+lost. The body is one section, `## Summary`: every dated block under `## Summary`
+in the existing log below, carried forward word for word, then one new dated block
+for this sweep. Drop any other section the existing log holds.
+
+A session the user resumed, or kept working in after a sweep, is swept again, and
+the transcript can repeat work the existing log already covers. The new block holds
+only the items from the list above that the existing log lacks, in a few short lines
+each. Leave out which files changed and how the code works. If the existing log
+lacks nothing, do not run the command.
 
 Never edit the file afterward and never touch its frontmatter. The command owns
 the filename, the uuid, and the dates.

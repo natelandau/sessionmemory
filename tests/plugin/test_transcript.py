@@ -8,13 +8,11 @@ from typing import TYPE_CHECKING
 import pytest
 from sessionhooks import transcript  # ty: ignore[unresolved-import]
 
+from tests.plugin._transcript_factory import compaction as _compaction
+from tests.plugin._transcript_factory import user as _user
+
 if TYPE_CHECKING:
     from pathlib import Path
-
-
-def _user(text: str) -> dict:
-    """Build a user entry with a plain-string content field."""
-    return {"type": "user", "message": {"role": "user", "content": text}}
 
 
 def _assistant(text: str, msg_id: str = "msg_a") -> dict:
@@ -48,69 +46,19 @@ def _thinking_assistant() -> dict:
     }
 
 
-def _compact(boundary_type: str = "type") -> dict:
-    """Build a compact-boundary entry using the given shape."""
-    if boundary_type == "type":
-        return {"type": "compact_boundary", "summary": "..."}
-    if boundary_type == "flag":
-        return {"type": "summary", "isCompactSummary": True}
-    return {"type": "summary", "compact_boundary": True}
-
-
 # ---------------------------------------------------------------------------
-# window_since_boundary
+# window_since_manual_sweep
 # ---------------------------------------------------------------------------
-
-
-def test_window_drops_up_to_and_including_boundary() -> None:
-    """Verify window excludes everything up to and including the boundary entry."""
-    # Given entries with one compact boundary in the middle
-    before = [_user("pre"), _assistant("pre reply")]
-    after = [_user("post"), _assistant("post reply")]
-    entries = [*before, _compact("type"), *after]
-    # When windowing since the last compact boundary
-    result = transcript.window_since_boundary(entries)
-    # Then only post-boundary entries are returned
-    assert result == after
-
-
-def test_window_uses_last_boundary() -> None:
-    """Verify window uses the *last* compact boundary when multiple are present."""
-    # Given two compact boundaries
-    entries = [
-        _user("oldest"),
-        _compact("type"),
-        _user("middle"),
-        _compact("flag"),
-        _user("newest"),
-    ]
-    # When windowing
-    result = transcript.window_since_boundary(entries)
-    # Then only the entries after the second boundary are returned
-    assert len(result) == 1
-    assert result[0]["message"]["content"] == "newest"
 
 
 def test_window_no_boundary_returns_all() -> None:
-    """Verify all entries are returned when no compact boundary is present."""
-    # Given entries with no compact boundary
+    """Verify all entries are returned when no manual sweep finished."""
+    # Given entries with no manual sweep
     entries = [_user("hello"), _assistant("hi"), _user("bye")]
     # When windowing
-    result = transcript.window_since_boundary(entries)
+    result = transcript.window_since_manual_sweep(entries)
     # Then all entries are returned unchanged
     assert result == entries
-
-
-@pytest.mark.parametrize("btype", ["type", "flag", "field"])
-def test_window_recognizes_all_boundary_shapes(btype: str) -> None:
-    """Verify all three compact-boundary field shapes are recognized."""
-    # Given a boundary of each shape with trailing content
-    entries = [_user("before"), _compact(btype), _user("after")]
-    # When windowing
-    result = transcript.window_since_boundary(entries)
-    # Then only the post-boundary entry is returned
-    assert len(result) == 1
-    assert result[0]["message"]["content"] == "after"
 
 
 def _invoke(command: str) -> dict:
@@ -174,56 +122,56 @@ def _manual_sweep(*, error: bool = False, command: str = "/sessionmemory:sweep")
     ]
 
 
-def test_window_since_boundary_starts_after_a_completed_manual_sweep() -> None:
+def test_window_since_manual_sweep_starts_after_a_completed_manual_sweep() -> None:
     """Verify a manual sweep whose check script succeeded ends the window before it."""
     # Given work, a completed manual sweep, then more work
     tail = [_user("one more thing"), _assistant("done")]
     entries = [_user("earlier work"), _assistant("ok"), *_manual_sweep(), *tail]
 
     # When windowing
-    result = transcript.window_since_boundary(entries)
+    result = transcript.window_since_manual_sweep(entries)
 
     # Then only the sweep's closing reply and the later work remain
     assert result == [_assistant("Recorded two learnings."), *tail]
 
 
-def test_window_since_boundary_ignores_a_failed_check() -> None:
+def test_window_since_manual_sweep_ignores_a_failed_check() -> None:
     """Verify a manual sweep whose check script failed is not a boundary."""
     # Given a manual sweep whose check exited non-zero
     entries = [_user("earlier work"), *_manual_sweep(error=True)]
 
     # When windowing / Then nothing is dropped
-    assert transcript.window_since_boundary(entries) == entries
+    assert transcript.window_since_manual_sweep(entries) == entries
 
 
-def test_window_since_boundary_ignores_an_interrupted_sweep() -> None:
+def test_window_since_manual_sweep_ignores_an_interrupted_sweep() -> None:
     """Verify a manual sweep that never ran its check script is not a boundary."""
     # Given a sweep turn cut off before the check ran
     entries = [_user("earlier work"), *_manual_sweep()[:4], _user("[Request interrupted by user]")]
 
     # When windowing / Then nothing is dropped
-    assert transcript.window_since_boundary(entries) == entries
+    assert transcript.window_since_manual_sweep(entries) == entries
 
 
-def test_window_since_boundary_ignores_a_check_outside_a_sweep_turn() -> None:
+def test_window_since_manual_sweep_ignores_a_check_outside_a_sweep_turn() -> None:
     """Verify the check script run without the sweep command is not a boundary."""
     # Given the check script run in an ordinary turn
     entries = [_user("run the sweep check"), _bash(_CHECK, "tu_check"), _result("tu_check")]
 
     # When windowing / Then nothing is dropped
-    assert transcript.window_since_boundary(entries) == entries
+    assert transcript.window_since_manual_sweep(entries) == entries
 
 
-def test_window_since_boundary_ignores_another_skill() -> None:
+def test_window_since_manual_sweep_ignores_another_skill() -> None:
     """Verify a different skill's turn is not a boundary, even one running the check."""
     # Given another skill's turn that runs the same script
     entries = [_user("earlier work"), *_manual_sweep(command="/sessionmemory:review")]
 
     # When windowing / Then nothing is dropped
-    assert transcript.window_since_boundary(entries) == entries
+    assert transcript.window_since_manual_sweep(entries) == entries
 
 
-def test_window_since_boundary_ends_the_sweep_turn_at_the_next_prompt() -> None:
+def test_window_since_manual_sweep_ends_the_sweep_turn_at_the_next_prompt() -> None:
     """Verify a check run in the turn after the sweep's is not a boundary."""
     # Given a sweep turn with no check, then a new prompt whose turn runs one
     entries = [
@@ -234,19 +182,83 @@ def test_window_since_boundary_ends_the_sweep_turn_at_the_next_prompt() -> None:
     ]
 
     # When windowing / Then nothing is dropped
-    assert transcript.window_since_boundary(entries) == entries
+    assert transcript.window_since_manual_sweep(entries) == entries
 
 
-def test_window_since_boundary_uses_the_later_of_sweep_and_compact() -> None:
-    """Verify a compaction after a manual sweep is the boundary that counts."""
-    # Given a manual sweep, more work, then a compaction
-    entries = [*_manual_sweep(), _user("more"), _compact("type"), _user("after")]
+def test_window_spans_a_compaction_without_its_summary() -> None:
+    """Verify the messages on both sides of a compaction are kept and its summary is not."""
+    # Given a conversation compacted in the middle
+    entries = [_user("before"), *_compaction(), _user("after")]
 
     # When windowing
-    result = transcript.window_since_boundary(entries)
+    result = transcript.meaningful_messages(transcript.window_since_manual_sweep(entries))
 
-    # Then only the entry after the compaction remains
-    assert result == [_user("after")]
+    # Then only the real messages remain
+    assert result == [_user("before"), _user("after")]
+
+
+def test_window_keeps_only_the_summary_a_session_starts_with() -> None:
+    """Verify a fork keeps its parent's summary, the only record of the earlier work."""
+    # Given a fork that starts with a summary and later compacts itself
+    entries = [*_compaction("parent work"), _user("forked"), *_compaction("again"), _user("later")]
+
+    # When windowing
+    texts = transcript.meaningful_text(transcript.window_since_manual_sweep(entries))
+
+    # Then the first summary stays and the second goes
+    assert [t["text"].split("\n")[0] for t in texts] == ["parent work", "forked", "later"]
+
+
+@pytest.mark.parametrize("compacted", ["before", "during", "after"])
+def test_window_starts_after_a_manual_sweep_beside_a_compaction(compacted: str) -> None:
+    """Verify a finished manual sweep bounds the window wherever a compaction falls."""
+    # Given a manual sweep with a compaction before, inside, or after its turn
+    turn = _manual_sweep()
+    if compacted == "during":
+        turn = [*turn[:4], *_compaction(), *turn[4:]]
+    entries = [
+        _user("earlier"),
+        *(_compaction() if compacted == "before" else []),
+        *turn,
+        *(_compaction() if compacted == "after" else []),
+        _user("later"),
+    ]
+
+    # When windowing
+    result = transcript.meaningful_messages(transcript.window_since_manual_sweep(entries))
+
+    # Then only what followed the sweep's check remains
+    assert result == [_assistant("Recorded two learnings."), _user("later")]
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        pytest.param([_user("a"), _user("b")], [], id="no compaction"),
+        pytest.param([_user("a"), *_compaction(), _user("b")], ["a"], id="one"),
+        pytest.param(
+            [_user("a"), *_compaction(), _user("b"), *_compaction(), _user("c")],
+            ["a", "b"],
+            id="two",
+        ),
+        pytest.param(
+            [_user("a"), *_manual_sweep(), _user("b"), *_compaction()],
+            ["Recorded two learnings.", "b"],
+            id="after a manual sweep",
+        ),
+        pytest.param(
+            [_user("a"), *_compaction(), *_manual_sweep(), _user("b")],
+            [],
+            id="before a manual sweep",
+        ),
+        pytest.param([*_compaction("parent"), _user("a")], [], id="a fork's opening summary"),
+    ],
+)
+def test_messages_before_last_compaction(entries: list[dict], expected: list[str]) -> None:
+    """Verify only unswept messages the agent has lost to a compaction are returned."""
+    result = transcript.messages_before_last_compaction(entries)
+
+    assert [message["text"] for message in result] == expected
 
 
 # ---------------------------------------------------------------------------
@@ -309,11 +321,21 @@ def test_meaningful_drops_thinking_only_assistant() -> None:
 def test_meaningful_drops_entries_that_are_neither_user_nor_assistant() -> None:
     """Verify a system-level entry type (e.g. compact_boundary) is dropped outright."""
     # Given a compact-boundary marker mixed with a real exchange
-    entries = [{"type": "compact_boundary"}, _user("hello"), _assistant("hi")]
+    entries = [{"type": "system", "subtype": "compact_boundary"}, _user("hello"), _assistant("hi")]
     # When filtering
     result = transcript.meaningful_messages(entries)
     # Then only the real exchange survives
     assert result == [_user("hello"), _assistant("hi")]
+
+
+def test_meaningful_drops_a_sidechain_entry() -> None:
+    """Verify a subagent's own messages never count as the main conversation."""
+    # Given a subagent's prompt beside the user's message
+    entries = [{**_user("subagent prompt"), "isSidechain": True}, _user("mine")]
+    # When filtering
+    result = transcript.meaningful_messages(entries)
+    # Then only the user's message remains
+    assert result == [_user("mine")]
 
 
 def test_meaningful_mixed_noise_and_clean() -> None:
@@ -512,6 +534,18 @@ def test_user_substance_counts_only_the_humans_messages() -> None:
     # Then only the human's message is counted
     assert result.messages == 1
     assert result.characters == 2
+
+
+def test_user_substance_ignores_a_compaction_summary() -> None:
+    """Verify a summary the agent wrote never clears a floor set on the person's words."""
+    # Given a fork that starts with a long summary and one short message
+    entries = [*_compaction("parent work " * 50), _user("go on")]
+
+    # When measuring
+    result = transcript.user_substance(entries)
+
+    # Then only the typed message counts
+    assert result == transcript.Substance(messages=1, characters=len("go on"))
 
 
 def test_user_substance_sums_characters_across_messages() -> None:

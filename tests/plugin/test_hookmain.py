@@ -34,7 +34,7 @@ def test_begin_falls_back_when_the_payload_has_no_cwd_or_session(
     """Verify a payload missing cwd and session_id still yields a usable context."""
     monkeypatch.chdir(tmp_path)
     env = {"XDG_STATE_HOME": str(tmp_path / "state")}
-    ctx = hookmain.begin("precompact", payload={}, env=env)
+    ctx = hookmain.begin("sessionend", payload={}, env=env)
     assert ctx.cwd == Path.cwd()
     ctx.log.info("hello")
     assert "session=-" in hooks_log_text(tmp_path / "state")

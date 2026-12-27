@@ -60,14 +60,12 @@ says nothing about it.
 
 ## What runs, and when
 
-Three hooks, and every one of them fails open. An error exits 0 rather than wedging your
-session.
+Two hooks, and both fail open. An error exits 0 rather than wedging your session.
 
 | Event          | What happens                                                                              |
 | -------------- | ----------------------------------------------------------------------------------------- |
 | `SessionStart` | Commits and syncs the vault, consumes any handoff, injects memory, links local files      |
 | `SessionEnd`   | Triggers the sweep, then commits the vault and starts a sync                              |
-| `PreCompact`   | Triggers the sweep before compaction discards the context it reads                        |
 
 ### SessionStart
 
@@ -233,11 +231,6 @@ environment Claude Code starts in. A value of `5000` is enough:
 export CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS=5000
 ```
 
-### PreCompact
-
-The hook triggers the same sweep before compaction discards the transcript it reads.
-Nothing is committed here, and the timeout is 10 seconds.
-
 ### Committing the vault
 
 A commit stages everything under the vault except the derived index files and each
@@ -357,10 +350,25 @@ session pushes the result.
 
 ## The sweep's four jobs
 
-`SessionEnd` and `PreCompact` start the same pass. The gating runs inline, and the heavy
-part runs in a detached worker that outlives session teardown, so nothing waits on it.
+`SessionEnd` starts the pass. The gating runs inline, and the heavy part runs in a
+detached worker that outlives session teardown, so nothing waits on it.
 The worker hands the transcript to a headless `claude -p` run whose working directory is
 this project's vault folder.
+
+The pass reads the whole conversation, including the messages from before a compaction.
+If you swept the session by hand, the pass reads only the messages after that sweep.
+
+Only main conversations are swept. The hooks log names the reason for each session that
+the pass skips:
+
+| Session                                                    | Line in the hooks log                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------- |
+| A `claude -p` run                                          | `sweep skipped: headless session`                        |
+| A session started with `SESSIONMEMORY_SWEEP_ENABLED=false` | `sweep skipped: disabled by SESSIONMEMORY_SWEEP_ENABLED` |
+| A hook event from a subagent                               | `sweep skipped: subagent`                                |
+
+What a subagent or a `claude -p` run reports is still recorded, because the report is part
+of the conversation that started it.
 
 The pass first decides whether the session is worth recording at all. A session that was
 routine maintenance, or a couple of commands, or abandoned before anything was decided,
@@ -383,8 +391,9 @@ is recorded as nothing at all. Then it does four jobs, in order:
    product but not the code: the title says what changes in the product's words, and the
    detail holds the files, the approach, and the reason when it is not obvious. A manual
    check left for the user and a note to add to a spec, `CLAUDE.md`, or other agent
-   instructions never become items. Work the transcript shows was finished has its item
-   deleted.
+   instructions never become items. The pass adds no item for work that the repository
+   shows is done, or for an item that someone removed from `backlog.md`. Work the
+   transcript shows was finished has its item deleted.
 3. **Specs.** For a spec in `specs/` that the session worked on, the pass keeps three
    frontmatter keys current: `status: shipped` when the work merged, `status: superseded`
    with `superseded_by` when a newer spec replaced it, and a one-sentence `summary` for a
@@ -494,11 +503,11 @@ The skill runs in three parts:
    the project folder after part 1.
 
 When the check script exits 0, the transcript records a finished manual sweep. The
-automatic sweep at session end or before a compaction then judges only the messages
-after it, against the same three floors. A session that ends right after a manual sweep
-is below the floors, so the automatic sweep skips it and the hooks log shows
-`sweep skipped: below threshold (...)`. If you continue to work after a manual sweep, the
-automatic sweep records only that later work.
+automatic sweep at session end then judges only the messages after it, against the same
+three floors. A session that ends right after a manual sweep is below the floors, so the
+automatic sweep skips it and the hooks log shows `sweep skipped: below threshold (...)`.
+If you continue to work after a manual sweep, the automatic sweep records only that
+later work.
 
 If the manual sweep is interrupted, or the check script fails, the transcript records no
 finished sweep. The automatic sweep then judges the whole session as usual.
@@ -508,8 +517,9 @@ The automatic sweep receives the page that the manual sweep wrote and carries it
 blocks forward.
 
 The manual sweep reads the project's learnings and backlog into your session, up to
-50,000 characters. If your session is close to its context limit, run the sweep before
-you run `/compact`.
+50,000 characters. If Claude Code compacted the session, the sweep also reads the messages
+from before the compaction back in, which uses more context. A sweep before you run
+`/compact` uses less.
 
 ## Settings
 
@@ -550,6 +560,17 @@ enabled = false
 [sweep]
 enabled = false
 ```
+
+To turn off the automatic sweep for one session, set `SESSIONMEMORY_SWEEP_ENABLED` to
+`false` or `0` when you start it. Use this when an agent opens more sessions to do parts
+of a larger job, because each part reports back to the session that opened it:
+
+```bash
+SESSIONMEMORY_SWEEP_ENABLED=false claude
+```
+
+The session still receives the project's memory, and you can still sweep it by hand. Any
+other value leaves `sweep.enabled` in control.
 
 Both hooks still commit the vault with everything turned off, so a page you write by hand
 still reaches git.

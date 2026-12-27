@@ -143,8 +143,8 @@ sessionmemory project register --cwd .
 ```
 
 From then on, a session that starts in a registered repository receives that project's
-memory. A session that ends or compacts hands its transcript to a background pass, which
-records what was worth keeping.
+memory. A session that ends hands its transcript to a background pass, which records what
+was worth keeping.
 
 ## Search and write pages
 

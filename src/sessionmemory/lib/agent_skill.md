@@ -244,6 +244,11 @@ Settings live in `~/.claude/sessionmemory.toml`, and a project can override any 
 | `local.link`     | `true`  | Link private files into the checkout at session start    |
 | `log.level`      | `info`  | The plugin's log level: debug, info, warning, error, off |
 
+To turn off the automatic sweep for one session, start it with
+`SESSIONMEMORY_SWEEP_ENABLED=false` in its environment. Suggest this for sessions that an
+agent opens to do parts of a larger job. The sweep already skips subagents and `claude -p`
+runs.
+
 The plugin's hooks write their own log. To find it, run `hooks/vault-path.py --log` from
 the plugin's install folder under `~/.claude/plugins/cache/`.
 

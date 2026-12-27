@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -20,6 +21,8 @@ from sessionhooks.vaultcli import Lookup, VaultCLI  # ty: ignore[unresolved-impo
 from sessionmemory.lib.bootstrap import initialize
 from tests._env import clean_environ
 from tests.plugin._store_factory import store_at
+from tests.plugin._transcript_factory import compaction, write_transcript
+from tests.plugin._transcript_factory import user as _user
 
 HOOKS = Path(__file__).resolve().parent.parent.parent / "hooks"
 SECRET = "token = 'ghp_" + "a" * 36 + "'"
@@ -78,6 +81,14 @@ def manual_factory(tmp_path: Path, target: Target):
     return _make
 
 
+def _write_transcript(tmp_path: Path, entries: list[dict]) -> None:
+    """File `sess-1`'s transcript where Claude Code keeps it."""
+    write_transcript(tmp_path / "claude" / "projects" / "-some-repo" / "sess-1.jsonl", entries)
+
+
+COMPACTED = [_user("chose sqlite"), *compaction(), _user("after the compaction")]
+
+
 def test_begin_requires_a_session_id(manual_factory) -> None:
     """Verify a manual sweep outside a Claude Code session refuses to start."""
     with pytest.raises(ManualSweepError, match=SESSION_ENV):
@@ -108,13 +119,11 @@ def test_begin_reads_the_session_link_from_its_transcript(
 ) -> None:
     """Verify the log command carries the link read from the session's own transcript."""
     # Given a bridged session's transcript under the Claude config dir
-    transcript = tmp_path / "claude" / "projects" / "-some-repo" / "sess-1.jsonl"
-    transcript.parent.mkdir(parents=True)
     entries = [
         {"type": "user", "timestamp": "2026-10-25T10:00:00Z"},
         {"type": "bridge-session", "bridgeSessionId": "cse_01ABC"},
     ]
-    transcript.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+    _write_transcript(tmp_path, entries)
 
     # When starting a manual sweep
     prompt = manual_factory().begin()
@@ -122,6 +131,106 @@ def test_begin_reads_the_session_link_from_its_transcript(
     # Then the log command passes the link and not the transcript path
     assert "--url https://claude.ai/code/session_01ABC" in prompt
     assert "--transcript" not in prompt
+
+
+def test_begin_hands_over_the_messages_before_a_compaction(manual_factory, tmp_path: Path) -> None:
+    """Verify the agent is pointed at the conversation it lost, readable only by the user."""
+    # Given a session that compacted
+    _write_transcript(tmp_path, COMPACTED)
+    manual = manual_factory()
+
+    # When starting a manual sweep
+    prompt = manual.begin()
+
+    # Then the lost messages are in a private file the prompt names
+    earlier = manual.earlier_messages_path
+    text = earlier.read_text(encoding="utf-8")
+    assert "chose sqlite" in text
+    assert "after the compaction" not in text
+    assert earlier.stat().st_mode & 0o777 == 0o600
+    assert str(earlier) in prompt
+
+
+def test_begin_without_a_compaction_removes_a_stale_file(manual_factory, tmp_path: Path) -> None:
+    """Verify a file an interrupted sweep left is never handed to a later one."""
+    # Given a leftover file and a session that never compacted
+    _write_transcript(tmp_path, [_user("hello")])
+    manual = manual_factory()
+    manual.earlier_messages_path.parent.mkdir(parents=True, exist_ok=True)
+    manual.earlier_messages_path.write_text("another session", encoding="utf-8")
+
+    # When starting a manual sweep
+    prompt = manual.begin()
+
+    # Then the file is gone and the prompt does not name it
+    assert not manual.earlier_messages_path.exists()
+    assert manual.earlier_messages_path.name not in prompt
+
+
+def test_begin_that_cannot_start_leaves_no_earlier_messages(manual_factory, tmp_path: Path) -> None:
+    """Verify a sweep that never starts leaves no conversation text on disk."""
+    # Given a compacted session and no vault CLI
+    _write_transcript(tmp_path, COMPACTED)
+    manual = manual_factory(vault=False)
+
+    # When starting fails
+    with pytest.raises(ManualSweepError):
+        manual.begin()
+
+    # Then nothing was written
+    assert not manual.earlier_messages_path.exists()
+
+
+def test_finish_deletes_the_earlier_messages(manual_factory, tmp_path: Path) -> None:
+    """Verify a finished sweep leaves no conversation text on disk."""
+    # Given a started sweep over a compacted session
+    _write_transcript(tmp_path, COMPACTED)
+    manual_factory().begin()
+    assert manual_factory().earlier_messages_path.exists()
+
+    # When checking
+    manual_factory().finish()
+
+    # Then the file is gone
+    assert not manual_factory().earlier_messages_path.exists()
+
+
+def test_two_sessions_sweep_one_project_at_once(
+    manual_factory, tmp_path: Path, target: Target
+) -> None:
+    """Verify a second session's sweep leaves the first one's messages and check intact."""
+    # Given a compacted session mid-sweep that has written a secret
+    _write_transcript(tmp_path, COMPACTED)
+    first = manual_factory("sess-1")
+    first.begin()
+    leaked = target.learnings_dir / "leak.md"
+    leaked.write_text(GOOD_LEARNING + SECRET, encoding="utf-8")
+
+    # When another session in the project starts and finishes its own sweep
+    manual_factory("sess-2").begin()
+    assert "chose sqlite" in first.earlier_messages_path.read_text(encoding="utf-8")
+    manual_factory("sess-2").finish()
+
+    # Then the first session's check still runs over what it wrote
+    first.finish()
+    assert "ghp_" not in leaked.read_text(encoding="utf-8")
+
+
+def test_begin_deletes_abandoned_files(manual_factory, tmp_path: Path) -> None:
+    """Verify conversation text from a sweep that never finished does not stay on disk."""
+    # Given a sweep abandoned long ago
+    _write_transcript(tmp_path, COMPACTED)
+    abandoned = manual_factory("sess-1")
+    abandoned.begin()
+    for path in (abandoned.earlier_messages_path, abandoned.state_path):
+        os.utime(path, (0, 0))
+
+    # When another session starts a sweep
+    manual_factory("sess-2").begin()
+
+    # Then the abandoned files are gone
+    assert not abandoned.earlier_messages_path.exists()
+    assert not abandoned.state_path.exists()
 
 
 def test_finish_without_begin_is_refused(manual_factory) -> None:
