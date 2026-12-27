@@ -63,6 +63,9 @@ Raising any of those numbers means raising it.
 
 Every decision the hook makes is one line in the shared hooks log, and a crash is
 logged before the fail-open exit.
+
+When the sweep is on and the start is not a `claude -p` run, it also adds a notice of
+earlier failed sweeps, and marks them as shown only after the inject is emitted.
 """
 
 from __future__ import annotations
@@ -80,12 +83,16 @@ if str(HOOKS_ROOT) not in sys.path:  # pragma: no cover - conftest.py always add
     sys.path.insert(0, str(HOOKS_ROOT))
 
 from sessionhooks import log, shape  # noqa: E402
+from sessionhooks.config import sweeps_off  # noqa: E402
+from sessionhooks.failed_sweeps import FailedSweeps  # noqa: E402
+from sessionhooks.failed_sweeps import notice as failed_sweep_notice  # noqa: E402
 from sessionhooks.headless import is_headless  # noqa: E402
 from sessionhooks.hookmain import begin  # noqa: E402
 from sessionhooks.io import read_payload  # noqa: E402
 from sessionhooks.locks import any_in_progress  # noqa: E402
 from sessionhooks.store import head_commit  # noqa: E402
 from sessionhooks.sync import sync_vault  # noqa: E402
+from sessionhooks.transcript import ENTRYPOINT_ENV, HEADLESS_ENTRYPOINT  # noqa: E402
 from sessionhooks.vaultcli import VaultCLI  # noqa: E402
 
 if TYPE_CHECKING:
@@ -466,6 +473,19 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
     if cfg.sweep_enabled:
         _record_session_state(store, payload=payload, cwd=cwd)
 
+    failed_sweeps = FailedSweeps(store.state_dir)
+    # Each failure is shown once, so a `claude -p` run must not use up the notice: nobody
+    # reads its session.
+    show_failed_sweeps = (
+        cfg.sweep_enabled
+        and not sweeps_off(os.environ)
+        and os.environ.get(ENTRYPOINT_ENV) != HEADLESS_ENTRYPOINT
+    )
+    unannounced = failed_sweeps.unannounced() if show_failed_sweeps else []
+    if unannounced:
+        blocks.append(failed_sweep_notice(unannounced, root=store.root))
+        clauses.append(f"failed sweeps shown: {len(unannounced)}")
+
     memory = _memory_block(cfg, cwd=cwd, notes=clauses)
     if memory:
         blocks.append(memory)
@@ -497,6 +517,7 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
         return
     if handoff_text:
         store.delete_handoff()
+    failed_sweeps.mark_announced(unannounced)
 
 
 def main() -> None:  # pragma: no cover - runs only as a subprocess, where coverage cannot see it

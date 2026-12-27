@@ -223,6 +223,10 @@ copy by pasting the command's real output.
   concurrent session's edit.
 - Every git subprocess runs under `store.git_safe_env`. Commit staging and its skip
   reasons are documented in `hooks/sessionhooks/commit.py`.
+- `hooks/sessionhooks/failed_sweeps.py` owns the record of sweeps that failed, one file per
+  session in the project's state directory. The worker adds and retries them, a finished
+  sweep of either kind clears them, and SessionStart shows each one once, and again if a
+  retry uses tokens and fails. A record holds the transcript's path, never its text.
 - Sweep backstops (containment, secret scrub, shape checks, protection of every file
   under `local/`) live on `WriteGuard` in `hooks/sessionhooks/guard.py`. The secret scrub
   skips `local/`, since the local guard restores those files byte for byte.

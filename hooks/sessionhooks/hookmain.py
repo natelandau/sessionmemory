@@ -1,7 +1,7 @@
 """The shared opening sequence every hook script runs before its own body.
 
-`SessionStart`, `SessionEnd`, and `PreCompact` all load the config, resolve the
-project's `Store`, and configure the shared log the same way, in the same order,
+`SessionStart` and `SessionEnd` both load the config, resolve the project's
+`Store`, and configure the shared log the same way, in the same order,
 before anything that can fail. Configuring the log first is the point: once
 `begin` returns, every later exception in the hook's body is caught by a logger
 that already knows the step, the project, and the session, so a crash is on

@@ -1,14 +1,11 @@
 {
-  "description": "Project memory: SessionStart commits the vault, syncs it with its remote when enabled, registers a git repository, injects, and links local entries, SessionEnd and PreCompact spawn the headless sweep, SessionEnd commits and starts a background sync when enabled.",
+  "description": "Project memory: SessionStart commits the vault, syncs it with its remote when enabled, registers a git repository, injects, and links local entries, SessionEnd spawns the headless sweep, commits, and starts a background sync when enabled.",
   "hooks": {
     "SessionStart": [
       { "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/sessionstart.py", "timeout": 240 } ] }
     ],
     "SessionEnd": [
       { "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/sessionend.py", "timeout": 60 } ] }
-    ],
-    "PreCompact": [
-      { "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/precompact.py", "timeout": 10 } ] }
     ]
   }
 }

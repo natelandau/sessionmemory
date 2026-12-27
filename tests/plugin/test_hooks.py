@@ -17,19 +17,25 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
-import precompact  # ty: ignore[unresolved-import]
 import pytest
 import sessionend  # ty: ignore[unresolved-import]
 import sessionstart  # ty: ignore[unresolved-import]
 from sessionhooks.config import SessionMemoryConfig  # ty: ignore[unresolved-import]
+from sessionhooks.failed_sweeps import FailedSweeps  # ty: ignore[unresolved-import]
 from sessionhooks.locks import Lock  # ty: ignore[unresolved-import]
 from sessionhooks.store import Store  # ty: ignore[unresolved-import]
+from sessionhooks.sweep import SWEEP_ENABLED_ENV  # ty: ignore[unresolved-import]
 from sessionhooks.sync import NOTICE_LEAD  # ty: ignore[unresolved-import]
+from sessionhooks.transcript import (  # ty: ignore[unresolved-import]
+    ENTRYPOINT_ENV,
+    HEADLESS_ENTRYPOINT,
+)
 from sessionhooks.vaultcli import ROOT_ENV  # ty: ignore[unresolved-import]
 
 from sessionmemory.lib import field, registry
 from sessionmemory.lib.bootstrap import initialize
 from tests._env import clean_environ
+from tests.plugin._failed_sweep_factory import failed_sweep
 from tests.plugin._git_factory import git, identify, push_file
 from tests.plugin.conftest import hooks_log_text
 
@@ -39,11 +45,12 @@ if TYPE_CHECKING:
 HOOKS = Path(__file__).resolve().parent.parent.parent / "hooks"
 
 # Dropped so the developer's own environment can never change a case's intent:
-# the recursion guard (a case that needs it sets it via env_overrides), and the
-# vault root, without which a machine that exports one would have every hook
-# test read and write the real vault. (clean_environ also drops the git location
-# vars so a hook resolves the tmp project, not the checkout the suite runs from.)
-_AMBIENT = frozenset({"SESSIONMEMORY_HEADLESS", ROOT_ENV})
+# the recursion guard (a case that needs it sets it via env_overrides), the switch that
+# turns a session's sweeps off, how the session running the suite was started, and the
+# vault root, without which a machine that exports one would have every hook test read
+# and write the real vault. (clean_environ also drops the git location vars so a hook
+# resolves the tmp project, not the checkout the suite runs from.)
+_AMBIENT = frozenset({"SESSIONMEMORY_HEADLESS", SWEEP_ENABLED_ENV, ENTRYPOINT_ENV, ROOT_ENV})
 
 
 def _run(
@@ -335,6 +342,44 @@ def test_sessionstart_skips_state_when_the_sweep_is_disabled(tmp_path: Path) -> 
     # Then nothing was written for a sweep that will never run
     assert proc.returncode == 0, proc.stderr
     assert _store(tmp_path, proj).read_transcript_pointer() == ""
+
+
+@pytest.mark.parametrize("sweeps_off", [False, True])
+def test_sessionstart_shows_a_failed_sweep_once(tmp_path: Path, sweeps_off: bool) -> None:
+    """Verify the next session is told a sweep failed, unless it was started without sweeps."""
+    # Given a sweep that failed in an earlier session
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    FailedSweeps(_store(tmp_path, proj).state_dir).record(failed_sweep("lost-1", cwd=proj))
+    env = _isolated_env(tmp_path, proj) | ({SWEEP_ENABLED_ENV: "false"} if sweeps_off else {})
+
+    # When two sessions start
+    payload = {"cwd": str(proj), "source": "startup"}
+    first = _run("sessionstart", payload, env)
+    second = _run("sessionstart", payload, env)
+
+    # Then only the first is told
+    assert first.returncode == 0, first.stderr
+    assert ("Invalid API key" in first.stdout) is not sweeps_off
+    assert "Invalid API key" not in second.stdout
+
+
+def test_a_headless_session_does_not_use_up_the_failed_sweep_notice(tmp_path: Path) -> None:
+    """Verify a `claude -p` run leaves the notice for a session a person reads."""
+    # Given a sweep that failed in an earlier session
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    FailedSweeps(_store(tmp_path, proj).state_dir).record(failed_sweep("lost-1", cwd=proj))
+    env = _isolated_env(tmp_path, proj)
+
+    # When a `claude -p` run starts, then a person's session
+    payload = {"cwd": str(proj), "source": "startup"}
+    headless = _run("sessionstart", payload, env | {ENTRYPOINT_ENV: HEADLESS_ENTRYPOINT})
+    interactive = _run("sessionstart", payload, env | {ENTRYPOINT_ENV: "cli"})
+
+    # Then only the person's session is told
+    assert "Invalid API key" not in headless.stdout
+    assert "Invalid API key" in interactive.stdout
 
 
 def test_sessionstart_saves_transcript_pointer(tmp_path: Path) -> None:
@@ -931,40 +976,39 @@ def test_sessionstart_logs_the_no_vault_case(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# SessionEnd / PreCompact (sweep) - never spawns a real worker
+# SessionEnd (sweep) - never spawns a real worker
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("stage", ["sessionend", "precompact"])
-def test_sweep_headless_guard_short_circuits(stage: str, tmp_path: Path) -> None:
+def test_sweep_headless_guard_short_circuits(tmp_path: Path) -> None:
     """Verify the headless guard makes the sweep scripts exit 0 silently with no side effects."""
     # Given the headless guard set
     proj = tmp_path / "proj"
     proj.mkdir()
     env = {**_isolated_env(tmp_path, proj), "SESSIONMEMORY_HEADLESS": "1"}
     # When the sweep script runs
-    proc = _run(stage, {"cwd": str(proj)}, env)
+    proc = _run("sessionend", {"cwd": str(proj)}, env)
     # Then it exits cleanly, emits nothing, and the hooks log stays empty
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == ""
     assert _hooks_log(tmp_path) == ""
 
 
-@pytest.mark.parametrize("stage", ["sessionend", "precompact"])
-def test_sweep_below_threshold_does_not_spawn(stage: str, tmp_path: Path) -> None:
+def test_sweep_below_threshold_does_not_spawn(tmp_path: Path) -> None:
     """Verify a below-threshold transcript exits 0 without spawning a worker."""
     # Given no transcript (0 meaningful exchanges), no vault, and no headless guard
     proj = tmp_path / "proj"
     proj.mkdir()
     # When the sweep script runs
-    proc = _run(stage, {"cwd": str(proj), "transcript_path": ""}, _isolated_env(tmp_path, proj))
+    proc = _run(
+        "sessionend", {"cwd": str(proj), "transcript_path": ""}, _isolated_env(tmp_path, proj)
+    )
     # Then it exits cleanly and the hooks log names why nothing ran
     assert proc.returncode == 0, proc.stderr
     assert "sweep skipped: no vault" in _hooks_log(tmp_path)
 
 
-@pytest.mark.parametrize("stage", ["sessionend", "precompact"])
-def test_sweep_disabled_exits_without_gating(stage: str, tmp_path: Path) -> None:
+def test_sweep_disabled_exits_without_gating(tmp_path: Path) -> None:
     """Verify a config with sweep disabled exits 0 before any gating."""
     # Given a project config turning the sweep off
     proj = tmp_path / "proj"
@@ -973,7 +1017,9 @@ def test_sweep_disabled_exits_without_gating(stage: str, tmp_path: Path) -> None
         "[sweep]\nenabled = false\n", encoding="utf-8"
     )
     # When the sweep script runs
-    proc = _run(stage, {"cwd": str(proj), "transcript_path": ""}, _isolated_env(tmp_path, proj))
+    proc = _run(
+        "sessionend", {"cwd": str(proj), "transcript_path": ""}, _isolated_env(tmp_path, proj)
+    )
     # Then it exits cleanly with no side effects
     assert proc.returncode == 0, proc.stderr
     assert "sweep skipped: disabled" in _hooks_log(tmp_path)
@@ -1129,7 +1175,7 @@ def test_a_hook_with_a_bad_transcript_path_still_exits_zero_and_logs(tmp_path: P
     assert "sweep skipped" in text
 
 
-@pytest.mark.parametrize("hook", [sessionstart, sessionend, precompact])
+@pytest.mark.parametrize("hook", [sessionstart, sessionend])
 def test_a_crash_inside_a_hook_reaches_the_log_with_its_traceback(
     hook: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1152,7 +1198,7 @@ def test_a_crash_inside_a_hook_reaches_the_log_with_its_traceback(
     assert "RuntimeError: kaboom" in text
 
 
-@pytest.mark.parametrize("hook", [sessionstart, sessionend, precompact])
+@pytest.mark.parametrize("hook", [sessionstart, sessionend])
 def test_begin_raising_still_returns_from_main_without_raising(
     hook: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

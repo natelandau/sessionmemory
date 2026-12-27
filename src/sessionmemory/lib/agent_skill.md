@@ -244,6 +244,17 @@ Settings live in `~/.claude/sessionmemory.toml`, and a project can override any 
 | `local.link`     | `true`  | Link private files into the checkout at session start    |
 | `log.level`      | `info`  | The plugin's log level: debug, info, warning, error, off |
 
+To turn off the automatic sweep for one session, start it with
+`SESSIONMEMORY_SWEEP_ENABLED=false` in its environment. Suggest this for sessions that an
+agent opens to do parts of a larger job. The sweep already skips subagents and `claude -p`
+runs.
+
+When a sweep fails, such as on a rejected API key or a spend limit, the project's next
+session starts with a notice naming the failed session. The sweep is tried again when a
+later session in that project ends, unless it used tokens before it failed. To record it now, the
+person runs `claude --resume <session id>` in its folder, then `/sessionmemory:sweep`. A
+session with the automatic sweep turned off neither shows the notice nor retries.
+
 The plugin's hooks write their own log. To find it, run `hooks/vault-path.py --log` from
 the plugin's install folder under `~/.claude/plugins/cache/`.
 

@@ -4,10 +4,11 @@
 project folder as it stands. The main agent then writes, and `ManualSweep.finish` runs
 the worker's backstops on whatever changed since. The two halves are separate processes
 with the agent's turn between them, so the record crosses as a state file in the
-project's machine-local state directory.
+project's machine-local state directory. Each file is named for its session, since two
+sessions in one project can sweep at once.
 
 A successful `finish` is also what makes the session's transcript show a finished
-manual sweep, which `transcript.window_since_boundary` reads so the automatic sweep
+manual sweep, which `transcript.window_since_manual_sweep` reads so the automatic sweep
 covers only the work after it.
 """
 
@@ -15,14 +16,18 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import json
+import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sessionhooks import log, snapshot, transcript
+from sessionhooks.failed_sweeps import FailedSweeps
 from sessionhooks.guard import Target, WriteGuard
-from sessionhooks.sweep import Sweep, SweepJob
+from sessionhooks.sweep import Sweep, SweepJob, newest_messages
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -33,7 +38,9 @@ if TYPE_CHECKING:
 
 _log = log.logger("manual")
 
-STATE_NAME = "manual-sweep.json"
+STATE_PREFIX = "manual-sweep"
+# A sweep that never reached `finish` leaves its files behind. No sweep runs this long.
+ABANDONED_AFTER_SECONDS = 24 * 60 * 60
 # Claude Code sets this in every Bash tool call's environment.
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
 
@@ -114,7 +121,34 @@ class ManualSweep:
     @property
     def state_path(self) -> Path:
         """Where `begin` leaves its record for `finish`."""
-        return self.store.state_dir / STATE_NAME
+        return self.store.state_dir / f"{STATE_PREFIX}-{self._session_id()}.json"
+
+    @property
+    def earlier_messages_path(self) -> Path:
+        """Where `begin` leaves the messages from before a compaction, until `finish`."""
+        return self.store.state_dir / f"{STATE_PREFIX}-{self._session_id()}-earlier.txt"
+
+    def _delete_abandoned_files(self) -> None:
+        """Delete what sweeps that never finished left behind, sparing any still running."""
+        cutoff = time.time() - ABANDONED_AFTER_SECONDS
+        for path in self.store.state_dir.glob(f"{STATE_PREFIX}*"):
+            # Another session's sweep can delete the same file first.
+            with contextlib.suppress(FileNotFoundError):
+                if path.stat().st_mtime < cutoff:
+                    path.unlink()
+
+    def _write_earlier_messages(self, messages: list[dict[str, str]]) -> None:
+        """Write the messages under role headings, readable only by the user.
+
+        Plain text rather than JSON, whose escaped newlines make single lines long
+        enough for the Read tool to cut.
+        """
+        path = self.earlier_messages_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            for message in messages:
+                file.write(f"### {message['role']}\n{message['text']}\n\n")
 
     def _session_id(self) -> str:
         session_id = self.env.get(SESSION_ENV, "").strip()
@@ -130,6 +164,8 @@ class ManualSweep:
             ManualSweepError: When there is no session id, no vault CLI, or no project.
         """
         session_id = self._session_id()
+        self._delete_abandoned_files()
+        self.earlier_messages_path.unlink(missing_ok=True)
         transcript_path = transcript.find_transcript(session_id, env=self.env)
         entries = transcript.read_entries(transcript_path) if transcript_path else []
         job = SweepJob(
@@ -138,12 +174,18 @@ class ManualSweep:
             session_id=session_id,
             session_url=transcript.session_url(entries),
             started=transcript.session_start(entries),
+            base_commit=self.store.read_base_commit(),
         )
         sweep = Sweep(self.store, self.config, vault=self.vault, env=self.env)
-        composed = sweep.compose(job, manual=True)
+        earlier = newest_messages(transcript.messages_before_last_compaction(entries))
+        composed = sweep.compose(
+            job, manual=True, earlier_messages=self.earlier_messages_path if earlier else None
+        )
         if isinstance(composed, str):
             raise ManualSweepError(composed)
         target, prompt = composed
+        if earlier:
+            self._write_earlier_messages(earlier)
         guard = WriteGuard(state_dir=self.store.state_dir, vault_root=self.vault_root)
         guard.capture_local(target)
         Started(
@@ -179,6 +221,8 @@ class ManualSweep:
         notes = guard.validate_writes([], target, changes)
         notes.extend(guard.enforce_shapes(changes, target))
         self.state_path.unlink(missing_ok=True)
+        FailedSweeps(self.store.state_dir).clear(session_id)
+        self.earlier_messages_path.unlink(missing_ok=True)
         suffix = f" (notes: {'; '.join(notes)})" if notes else ""
         _log.info("manual sweep checked: %s%s", changes.describe(), suffix)
         return changes.describe(), notes

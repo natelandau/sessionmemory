@@ -1,7 +1,7 @@
 """The end-of-session memory sweep: gate, detach, run, validate, commit.
 
-The gate runs inline in the SessionEnd/PreCompact hook: it resolves the transcript,
-windows it since the last compaction or finished manual sweep, drops system/hook noise, and yields a SweepJob
+The gate runs inline in the SessionEnd hook: it resolves the transcript, windows it
+since the last finished manual sweep, drops system/hook noise, and yields a SweepJob
 only when the session clears every floor in `_shortfall`. The heavy `claude -p` pass
 runs in a double-forked daemon that outlives session teardown. The daemon takes a
 per-project `flock` before it runs, so a second sweep for the same project queues
@@ -22,13 +22,14 @@ import re
 import shlex
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sessionhooks import daemon, log, snapshot, transcript
-from sessionhooks.config import SessionMemoryConfig
+from sessionhooks.config import SWEEP_ENABLED_ENV, SessionMemoryConfig, sweeps_off
+from sessionhooks.failed_sweeps import FailedSweep, FailedSweeps, existing_folder
 from sessionhooks.guard import Target, WriteGuard
 from sessionhooks.locks import Lock, any_in_progress
 from sessionhooks.runner import LOG_TITLE_ENV, ClaudeRunner
@@ -52,6 +53,8 @@ QUEUE_WAIT_FLOOR = 3600.0
 # this much for the work around the model run.
 QUEUED_SWEEPS = 4
 SWEEP_OVERHEAD = 120
+# With the worker's own sweep, no more than a queued sweep waits for.
+RETRIES_PER_WORKER = QUEUED_SWEEPS - 1
 _GIT_TIMEOUT = 10
 # How much of a failed run's stderr the log keeps; enough to name the error, short
 # enough that a runaway traceback never dominates the file.
@@ -62,8 +65,12 @@ RESULT_TEXT_CHARS = 300
 # a diagnostic only: nothing reads it back, and a model that forgets it simply
 # leaves a sweep that recorded nothing looking like any other quiet sweep.
 NOTHING_TO_RECORD = "SESSIONMEMORY-NOTHING-TO-RECORD"
+# About 125,000 tokens. With the instructions, existing memory, and Claude Code's own
+# prompt it still fits a 200,000-token model.
+CONVERSATION_CHAR_LIMIT = 500_000
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "sweep.md"
 CRITERIA_PATH = Path(__file__).resolve().parent.parent / "prompts" / "_capture-criteria.md"
+EARLIER_MESSAGES_PROMPT_PATH = PROMPT_PATH.with_name("_earlier-messages.md")
 
 
 @dataclass(slots=True)
@@ -75,6 +82,18 @@ class SweepJob:
     session_id: str
     session_url: str = ""
     started: str = ""
+    transcript_path: str = ""
+    # Read when the session ends, since the next session to start overwrites it.
+    base_commit: str = ""
+    # The session's commits when they are already known, as for a retry.
+    changes: str | None = None
+
+
+def _failure_text(result: RunResult) -> tuple[str, str]:
+    """Why a run failed, each on one line: claude's own message, and the end of its stderr."""
+    cause = " ".join((result.text or "").split())[:RESULT_TEXT_CHARS]
+    tail = " ".join((result.stderr or "").split())[-STDERR_TAIL_CHARS:]
+    return cause, tail
 
 
 def queue_wait(config: SessionMemoryConfig) -> float:
@@ -86,6 +105,30 @@ def queue_wait(config: SessionMemoryConfig) -> float:
     return max(QUEUE_WAIT_FLOOR, float(QUEUED_SWEEPS * (config.sweep_timeout + SWEEP_OVERHEAD)))
 
 
+def newest_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Drop the oldest messages of a conversation too large for one model run.
+
+    A prompt over the model's context fails the whole sweep, and the end of a session
+    holds what it decided. The newest message is always kept.
+    """
+    size = 0
+    kept = 0
+    for message in reversed(messages):
+        size += len(json.dumps(message, ensure_ascii=False))
+        if kept and size > CONVERSATION_CHAR_LIMIT:
+            break
+        kept += 1
+    dropped = len(messages) - kept
+    if dropped:
+        _log.warning(
+            "sweep dropped the oldest %d of %d messages: conversation over %d characters",
+            dropped,
+            len(messages),
+            CONVERSATION_CHAR_LIMIT,
+        )
+    return messages[dropped:]
+
+
 def _transcript_text(window: list[dict[str, Any]]) -> str:
     """Serialize the window's real conversation (role + text only) for the prompt.
 
@@ -93,7 +136,7 @@ def _transcript_text(window: list[dict[str, Any]]) -> str:
     agent's thinking, its tool calls/results, and system/hook noise are dropped
     by `transcript.meaningful_text` since none of them are durable memory.
     """
-    return json.dumps(transcript.meaningful_text(window), ensure_ascii=False)
+    return json.dumps(newest_messages(transcript.meaningful_text(window)), ensure_ascii=False)
 
 
 def _git_context(cwd: str, *, timeout: int = 10) -> str:
@@ -279,7 +322,7 @@ def _log_summary(path: Path) -> str:
 
 
 class Sweep:
-    """The boundary-capture pipeline: gate -> detach -> run -> validate."""
+    """The memory sweep pipeline: gate -> detach -> run -> validate."""
 
     def __init__(
         self,
@@ -304,9 +347,13 @@ class Sweep:
         # to the environment a second, independent read would see.
         self.env = env if env is not None else os.environ
         self.sleep = sleep
+        self.failed_sweeps = FailedSweeps(store.state_dir)
 
     def trigger(self, event: dict[str, Any]) -> bool:
         """Gate the sweep and, if worthwhile, spawn the detached worker. Never raises.
+
+        A session too short to sweep still starts a worker when an earlier session's failed
+        sweep waits for a retry.
 
         Returns:
             bool: True only when a worker was spawned, so a caller can tell whether that
@@ -314,7 +361,7 @@ class Sweep:
         """
         with contextlib.suppress(Exception):
             job = self._gate(event)
-            if job is not None:
+            if job is not None or (self._refusal(event) is None and self.failed_sweeps.retryable()):
                 return self._spawn_detached(job)
         return False
 
@@ -341,6 +388,34 @@ class Sweep:
         )
         return f"below threshold ({counts})" if short else None
 
+    def _refusal(self, event: dict[str, Any]) -> str | None:
+        """Why this event may never start a sweep, or None, without reading the transcript."""
+        if sweeps_off(self.env):
+            return f"disabled by {SWEEP_ENABLED_ENV}"
+        # The event carries the main conversation's transcript, not the subagent's.
+        if event.get("agent_id"):
+            return "subagent"
+        return None
+
+    def _job_from_entries(
+        self, entries: list[dict[str, Any]], *, transcript_path: str, cwd: str, session_id: str
+    ) -> SweepJob | str:
+        """Build the sweep over what no manual sweep covered, or say which floor it misses."""
+        window = transcript.window_since_manual_sweep(entries)
+        shortfall = self._shortfall(window)
+        if shortfall is not None:
+            return shortfall
+        return SweepJob(
+            window=window,
+            cwd=cwd,
+            session_id=session_id,
+            # Read from every entry rather than the window: the bridge entry is
+            # written at the top of the transcript, before any manual sweep.
+            session_url=transcript.session_url(entries),
+            started=transcript.session_start(entries),
+            transcript_path=transcript_path,
+        )
+
     def _gate(self, event: dict[str, Any]) -> SweepJob | None:
         """Return a SweepJob, or None when the session is not worth sweeping.
 
@@ -350,29 +425,32 @@ class Sweep:
         is indistinguishable from a hook that never ran.
         """
         try:
+            refusal = self._refusal(event)
+            if refusal is not None:
+                _log.info("sweep skipped: %s", refusal)
+                return None
             transcript_path = event.get("transcript_path") or self.store.read_transcript_pointer()
             if not transcript_path:
                 _log.info("sweep skipped: no transcript")
                 return None
             entries = transcript.read_entries(transcript_path)
-            window = transcript.window_since_boundary(entries)
-            shortfall = self._shortfall(window)
-            if shortfall is not None:
-                _log.info("sweep skipped: %s", shortfall)
+            if transcript.is_headless_session(entries):
+                _log.info("sweep skipped: headless session")
                 return None
-            session_id = str(event.get("session_id") or "") or Path(transcript_path).stem
-            return SweepJob(
-                window=window,
+            job = self._job_from_entries(
+                entries,
+                transcript_path=str(transcript_path),
                 cwd=str(event.get("cwd") or Path.cwd()),
-                session_id=session_id,
-                # Read from every entry rather than the window: the bridge entry is
-                # written at the top of the transcript, before any compaction.
-                session_url=transcript.session_url(entries),
-                started=transcript.session_start(entries),
+                session_id=str(event.get("session_id") or "") or Path(transcript_path).stem,
             )
+            if isinstance(job, str):
+                _log.info("sweep skipped: %s", job)
+                return None
         except Exception:  # noqa: BLE001 - gate must never raise
             _log.exception("sweep gate failed")
             return None
+        job.base_commit = self.store.read_base_commit()
+        return job
 
     def _await_lock(self, lock: Lock) -> bool:
         """Wait for the project's lock, returning False once `queue_wait` has passed.
@@ -425,12 +503,15 @@ class Sweep:
             return f"project payload lacked {missing}"
         return target, self._log_command(job, title=title)
 
-    def compose(self, job: SweepJob, *, manual: bool = False) -> tuple[Target, str] | str:
+    def compose(
+        self, job: SweepJob, *, manual: bool = False, earlier_messages: Path | None = None
+    ) -> tuple[Target, str] | str:
         """Resolve where this sweep writes and render its prompt, or say why it cannot run.
 
         `manual` renders for a sweep run in the user's own session: the template's
         manual passages, no transcript, since that agent saw the conversation, and the
         log's title on the command line, since no environment carries it there.
+        `earlier_messages` is the file holding what that agent lost to a compaction.
         """
         prepared = self._prepare(job, title=_log_moment(job.started) if manual else "")
         if isinstance(prepared, str):
@@ -449,6 +530,11 @@ class Sweep:
             vault_cli=self.vault.command if self.vault else "",
             repo=job.cwd,
             project_dir=str(target.project_dir),
+            earlier_messages=_render_template(
+                EARLIER_MESSAGES_PROMPT_PATH, earlier_messages_path=str(earlier_messages)
+            )
+            if earlier_messages
+            else "",
             log_command=log_command,
             nothing_sentinel=NOTHING_TO_RECORD,
             changes=self._changes(job),
@@ -483,12 +569,13 @@ class Sweep:
 
     def _changes(self, job: SweepJob) -> str:
         """Commit subjects since the session started, or '' when there is no base."""
-        base = self.store.read_base_commit()
-        if not base:
+        if job.changes is not None:
+            return job.changes
+        if not job.base_commit:
             return ""
         try:
             proc = subprocess.run(  # noqa: S603
-                ["git", "log", "--format=%h %s", f"{base}..HEAD"],  # noqa: S607
+                ["git", "log", "--format=%h %s", f"{job.base_commit}..HEAD"],  # noqa: S607
                 cwd=job.cwd,
                 capture_output=True,
                 text=True,
@@ -535,17 +622,89 @@ class Sweep:
         found = self._find_log(target, session_id)
         return _strip_frontmatter(found[1]) if found else ""
 
+    def _run_worker(self, job: SweepJob | None) -> None:
+        """Sweep the session that ended, then retry failed sweeps while they succeed.
+
+        Stops at the first failure, since a blocked API key fails every one of them.
+        """
+        if job is not None:
+            self._run_job(job)
+            if self.failed_sweeps.load(job.session_id) is not None:
+                return
+        for failure in self.failed_sweeps.retryable()[:RETRIES_PER_WORKER]:
+            if not self._retry(failure.session_id):
+                break
+        # The hook leaves the vault's sync to any worker it spawned, and a retry that
+        # never reached the model has not done one.
+        if job is None and (clause := self._sync_clause(None)):
+            _log.info("sweep retries ended%s", clause)
+
+    def _retry(self, session_id: str) -> bool:
+        """Sweep an earlier session again; True when it no longer waits for a sweep.
+
+        Never waits for the lock: a worker that holds it retries failures itself.
+        """
+        log.bind(step="sweep", session=session_id)
+        lock = Lock(self.store.lock_path)
+        if not lock.acquire():
+            _log.info("sweep retry skipped: another sweep holds the lock")
+            return False
+        try:
+            # Read under the lock: another worker can have swept it since it was listed.
+            failure = self.failed_sweeps.load(session_id)
+            if failure is None:
+                return True
+            entries = transcript.read_entries(failure.transcript_path)
+            job = self._job_from_entries(
+                entries,
+                transcript_path=failure.transcript_path,
+                cwd=failure.cwd,
+                session_id=session_id,
+            )
+            if isinstance(job, str):
+                _log.info("sweep retry dropped: %s", job)
+                self.failed_sweeps.clear(session_id)
+                return True
+            job.changes = failure.changes
+            _log.info("sweep retried: failed before with %s", failure.reason)
+            self._sweep_under_lock(job, lock)
+            remaining = self.failed_sweeps.load(session_id)
+            if remaining == failure:
+                # The run stopped before the model. Unless it counts as an attempt, this
+                # session stays first in line and holds up every other one.
+                self.failed_sweeps.record(replace(failure, last_attempt=time.time()))
+            return remaining is None
+        finally:
+            lock.release()
+
+    def _settle(self, job: SweepJob, result: RunResult) -> None:
+        """Remember a failed run so a later worker can retry it, or forget an earlier failure."""
+        if result.success:
+            self.failed_sweeps.clear(job.session_id)
+            return
+        now = time.time()
+        cause, tail = _failure_text(result)
+        self.failed_sweeps.record(
+            FailedSweep(
+                session_id=job.session_id,
+                transcript_path=job.transcript_path,
+                cwd=job.cwd,
+                reason=cause or tail or f"claude exited {result.exit_code}",
+                changes=self._changes(job),
+                failed_at=now,
+                last_attempt=now,
+                retry=not result.billed,
+            )
+        )
+
     def _run_job(self, job: SweepJob) -> list[str]:
-        """Take the lock, build the prompt, run the agent, validate its writes, log.
+        """Take the lock and sweep one session.
 
         Waits behind any sweep already running for this project, and returns no
         notes when that wait runs out. Releases the lock it took and never raises
         (it runs in a detached worker with no one to catch it). Returns the
         remediation notes.
         """
-        if self.runner is None:
-            _log.info("sweep skipped: no runner")
-            return []
         lock = Lock(self.store.lock_path)
         log.bind(step="sweep", session=job.session_id)
         if not self._await_lock(lock):
@@ -555,8 +714,22 @@ class Sweep:
             if clause := self._sync_clause(None):
                 _log.info("sweep not run%s", clause)
             return []
+        try:
+            return self._sweep_under_lock(job, lock)
+        finally:
+            lock.release()
+
+    def _sweep_under_lock(self, job: SweepJob, lock: Lock) -> list[str]:
+        """Build the prompt, run the agent, validate its writes, commit, and log.
+
+        The caller holds `lock` and releases it. Never raises. Returns the remediation notes.
+        """
+        if self.runner is None:
+            _log.info("sweep skipped: no runner")
+            return []
         synced = False
         try:
+            job.cwd = existing_folder(job.cwd, self.store.root)
             if self.vault is None and self.vault_root is not None:
                 self.vault = VaultCLI.for_root(
                     self.vault_root, env=self.env, version_timeout=WORKER_CLI_TIMEOUT
@@ -578,6 +751,7 @@ class Sweep:
                 cwd=str(target.project_dir),
                 extra_env={LOG_TITLE_ENV: _log_moment(job.started)},
             )
+            self._settle(job, result)
             changes = snapshot.diff(before, snapshot.take(target.project_dir))
             _log.debug("claude ran %.1fs", time.time() - started_at)
             notes = guard.validate_writes(result.changed_files, target, changes)
@@ -602,7 +776,6 @@ class Sweep:
             # stops early still owes the session's commit one.
             if not synced and (clause := self._sync_clause(lock.path)):
                 _log.info("sweep ended early%s", clause)
-            lock.release()
 
     def _sync_clause(self, own_lock: Path | None) -> str:
         """Push the vault when sync is on; the outcome as a log clause with its separator.
@@ -638,8 +811,7 @@ class Sweep:
         if result.success:
             _log.info("sweep finished: ok, %s%s", outcome, suffix)
             return
-        cause = " ".join((result.text or "").split())[:RESULT_TEXT_CHARS]
-        tail = " ".join((result.stderr or "").split())[-STDERR_TAIL_CHARS:]
+        cause, tail = _failure_text(result)
         parts = [part for part in (cause, f"stderr: {tail}" if tail else "") if part]
         _log.error(
             "sweep failed: claude exited %s (%s), %s%s",
@@ -660,10 +832,10 @@ class Sweep:
                     parts.append(f"# learnings/{f.name}\n{f.read_text(encoding='utf-8')}")
         return "\n\n".join(parts)[:max_chars]
 
-    def _spawn_detached(self, job: SweepJob) -> bool:
-        """Run the job in a daemon that outlives session teardown; True once it started."""
+    def _spawn_detached(self, job: SweepJob | None) -> bool:
+        """Run the worker in a daemon that outlives session teardown; True once it started."""
         return daemon.detach(
-            lambda: self._run_job(job), out_path=self.store.state_dir / "sweep.out", name="sweep"
+            lambda: self._run_worker(job), out_path=self.store.state_dir / "sweep.out", name="sweep"
         )
 
 
@@ -678,8 +850,7 @@ def run_sweep(
 
     Returns True only when a sweep worker was spawned.
 
-    The single wiring point both `sessionend.py` and `precompact.py` call, so the
-    thin scripts don't duplicate construction.
+    Holds the construction so that `sessionend.py` stays a thin script.
 
     `store` lets a caller that already resolved one for its own log line pass it
     straight through: `Store.for_cwd` runs a git call, and a hook that already paid

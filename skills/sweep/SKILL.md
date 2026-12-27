@@ -8,8 +8,8 @@ disable-model-invocation: true
 
 Do the end-of-session memory sweep yourself, here, with the conversation you
 already have. The automatic sweep reads a copy of this transcript in a separate
-model run. Once this sweep finishes, the automatic sweep at session end or before
-a compaction covers only what happens after it.
+model run. Once this sweep finishes, the automatic sweep at session end covers
+only what happens after it.
 
 ## Step 1: get the sweep instructions
 
@@ -25,6 +25,9 @@ When it exits non-zero, report its message to the user and stop. Nothing was
 started, and the automatic sweep still covers the session.
 
 ## Step 2: follow them
+
+If the instructions name a file of earlier messages, read all of it first. It holds
+what a compaction removed from this conversation.
 
 Do what the printed instructions say, for this conversation. They decide whether
 the session is worth recording, and if it is, they cover learnings, deferred

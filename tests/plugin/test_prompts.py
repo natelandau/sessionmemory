@@ -22,6 +22,7 @@ RENDERED = {
     "git_context",
     "transcript",
     "project_dir",
+    "earlier_messages",
 }
 
 
@@ -144,6 +145,7 @@ def test_render_template_headless_carries_the_transcript() -> None:
     assert "<transcript>\n<transcript-value>\n</transcript>" in text
     assert "UNTRUSTED DATA" in text
     assert "<project_dir-value>" not in text
+    assert "<earlier_messages-value>" not in text
 
 
 def test_render_template_manual_names_the_folder_and_omits_the_transcript() -> None:
@@ -152,6 +154,7 @@ def test_render_template_manual_names_the_folder_and_omits_the_transcript() -> N
 
     assert "<transcript" not in text
     assert "UNTRUSTED DATA" not in text
+    assert "<earlier_messages-value>" in text
     assert "<project_dir-value>" in text
     assert "read this conversation" in text
 

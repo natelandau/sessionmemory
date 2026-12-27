@@ -71,7 +71,7 @@ def test_skill_agent_and_hook_command_counts() -> None:
     """
     assert len(_skill_files()) == 5
     assert len(_agent_files()) == 4
-    assert len(_hooks_commands()) == 3
+    assert len(_hooks_commands()) == 2
 
 
 def test_plugin_manifest_fields() -> None:

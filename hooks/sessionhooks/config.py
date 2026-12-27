@@ -19,6 +19,10 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 CONFIG_NAME = "sessionmemory.toml"
 
@@ -42,6 +46,12 @@ DEFAULT_LOG_LEVEL = "info"
 LOG_LEVELS = frozenset({"debug", "info", "warning", "error", "off"})
 # Settings about the one vault every project shares, which a project's file cannot change.
 GLOBAL_ONLY_KEYS = frozenset({("vault", "sync")})
+
+
+# Set to an off value by whatever starts a session that must not be swept, such as an
+# agent opening one to do part of a plan. It leaves the other hooks running.
+SWEEP_ENABLED_ENV = "SESSIONMEMORY_SWEEP_ENABLED"
+SWEEP_OFF_VALUES = frozenset({"false", "0"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +123,11 @@ class SessionMemoryConfig:
             log_path=_as_str(log.get("path"), default=""),
             log_level=_as_choice(log.get("level"), LOG_LEVELS, default=DEFAULT_LOG_LEVEL),
         )
+
+
+def sweeps_off(env: Mapping[str, str]) -> bool:
+    """Report whether this session was started with automatic sweeps turned off."""
+    return env.get(SWEEP_ENABLED_ENV, "").strip().lower() in SWEEP_OFF_VALUES
 
 
 def _read_toml(path: Path) -> dict[str, object]:

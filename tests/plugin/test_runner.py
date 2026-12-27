@@ -410,6 +410,26 @@ def test_run_maps_a_timeout_to_a_negative_exit_code(monkeypatch) -> None:
     assert result.exit_code == -2
     assert result.changed_files == []
     assert "timed out" in result.stderr
+    assert result.billed is True
+
+
+@pytest.mark.parametrize(
+    ("stdout", "billed"),
+    [
+        pytest.param('{"type": "result", "total_cost_usd": 0}', False, id="rejected key"),
+        pytest.param('{"type": "result", "total_cost_usd": 0.12}', True, id="tokens used"),
+        pytest.param(_stream("a.md"), True, id="tool used, no cost reported"),
+        pytest.param("", False, id="no output"),
+    ],
+)
+def test_run_reports_whether_it_was_billed(monkeypatch, stdout: str, billed: bool) -> None:
+    """Verify a failure that used tokens can be told from one that never reached the model."""
+
+    def _fail(*_args, **_kwargs) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(args=[], returncode=1, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(runner_mod.subprocess, "run", _fail)
+    assert ClaudeRunner().run("p", cwd="/").billed is billed
 
 
 def test_run_maps_a_missing_claude_binary_to_a_negative_exit_code(monkeypatch) -> None:

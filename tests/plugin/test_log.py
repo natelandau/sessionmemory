@@ -99,11 +99,11 @@ def test_an_empty_session_id_is_written_as_a_dash(tmp_path: Path) -> None:
     """Verify a payload with no session id still yields a parseable line."""
     cfg = SessionMemoryConfig()
     logger = log_mod.configure(
-        "precompact", config=cfg, env={"XDG_STATE_HOME": str(tmp_path)}, project="", session_id=""
+        "sessionend", config=cfg, env={"XDG_STATE_HOME": str(tmp_path)}, project="", session_id=""
     )
     logger.info("hello")
     (line,) = _lines(tmp_path)
-    assert "[precompact  ] -: hello (session=-)" in line
+    assert "[sessionend  ] -: hello (session=-)" in line
 
 
 def test_configuring_twice_does_not_duplicate_lines(tmp_path: Path) -> None:
