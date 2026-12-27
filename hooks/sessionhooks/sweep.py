@@ -33,6 +33,7 @@ from sessionhooks.failed_sweeps import FailedSweep, FailedSweeps, existing_folde
 from sessionhooks.guard import Target, WriteGuard
 from sessionhooks.locks import Lock, any_in_progress
 from sessionhooks.runner import LOG_TITLE_ENV, ClaudeRunner
+from sessionhooks.shape import is_debris
 from sessionhooks.store import Store, git_safe_env
 from sessionhooks.sync import sync_vault
 from sessionhooks.vaultcli import (
@@ -71,9 +72,11 @@ RESULT_TEXT_CHARS = 300
 # a diagnostic only: nothing reads it back, and a model that forgets it simply
 # leaves a sweep that recorded nothing looking like any other quiet sweep.
 NOTHING_TO_RECORD = "SESSIONMEMORY-NOTHING-TO-RECORD"
-# About 125,000 tokens. With the instructions, existing memory, and Claude Code's own
-# prompt it still fits a 200,000-token model.
+# About 125,000 tokens. With the instructions, a memory list of `MEMORY_LIST_ALLOWANCE`,
+# and Claude Code's own prompt it still fits a 200,000-token model.
 CONVERSATION_CHAR_LIMIT = 500_000
+# The memory list is never cut, so what it holds past this comes off the conversation.
+MEMORY_LIST_ALLOWANCE = 50_000
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "sweep.md"
 CRITERIA_PATH = Path(__file__).resolve().parent.parent / "prompts" / "_capture-criteria.md"
 EARLIER_MESSAGES_PROMPT_PATH = PROMPT_PATH.with_name("_earlier-messages.md")
@@ -113,17 +116,21 @@ def queue_wait(config: SessionMemoryConfig) -> float:
     return max(QUEUE_WAIT_FLOOR, float(QUEUED_SWEEPS * (config.sweep_timeout + SWEEP_OVERHEAD)))
 
 
-def newest_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+def newest_messages(
+    messages: list[dict[str, str]], *, reserved_chars: int = 0
+) -> list[dict[str, str]]:
     """Drop the oldest messages of a conversation too large for one model run.
 
     A prompt over the model's context fails the whole sweep, and the end of a session
-    holds what it decided. The newest message is always kept.
+    holds what it decided. The newest message is always kept. `reserved_chars` is how
+    much of the limit another part of the prompt needs.
     """
+    limit = max(0, CONVERSATION_CHAR_LIMIT - reserved_chars)
     size = 0
     kept = 0
     for message in reversed(messages):
         size += len(json.dumps(message, ensure_ascii=False))
-        if kept and size > CONVERSATION_CHAR_LIMIT:
+        if kept and size > limit:
             break
         kept += 1
     dropped = len(messages) - kept
@@ -132,19 +139,20 @@ def newest_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
             "sweep dropped the oldest %d of %d messages: conversation over %d characters",
             dropped,
             len(messages),
-            CONVERSATION_CHAR_LIMIT,
+            limit,
         )
     return messages[dropped:]
 
 
-def _transcript_text(window: list[dict[str, Any]]) -> str:
+def _transcript_text(window: list[dict[str, Any]], *, reserved_chars: int = 0) -> str:
     """Serialize the window's real conversation (role + text only) for the prompt.
 
     Only the human's messages and the agent's user-facing text are sent; the
     agent's thinking, its tool calls/results, and system/hook noise are dropped
     by `transcript.meaningful_text` since none of them are durable memory.
     """
-    return json.dumps(newest_messages(transcript.meaningful_text(window)), ensure_ascii=False)
+    messages = newest_messages(transcript.meaningful_text(window), reserved_chars=reserved_chars)
+    return json.dumps(messages, ensure_ascii=False)
 
 
 def _git_context(cwd: str, *, timeout: int = 10) -> str:
@@ -299,11 +307,11 @@ def _fold_scalar(parts: list[str]) -> str:
     return " ".join(_UNSHOWABLE_RE.sub(" ", value).split())
 
 
-def _log_summary(path: Path) -> str:
-    """The `summary:` of a log's frontmatter, folded onto one line and unquoted, or ''.
+def _frontmatter_value(path: Path, key: str) -> str:
+    """One string value of a page's frontmatter, folded onto one line and unquoted, or ''.
 
-    The CLI wraps a long summary onto indented continuation lines, so every line after
-    `summary:` up to the next column-0 key belongs to it.
+    The CLI wraps a long value onto indented continuation lines, so every line after
+    `key:` up to the next column-0 key belongs to it.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -316,9 +324,9 @@ def _log_summary(path: Path) -> str:
     # which `str.splitlines` would also split on.
     lines = block.group(0).split("\n")[1:]
     for index, line in enumerate(lines):
-        if not line.startswith("summary:"):
+        if not line.startswith(f"{key}:"):
             continue
-        parts = [line.removeprefix("summary:").strip()]
+        parts = [line.removeprefix(f"{key}:").strip()]
         for continuation in lines[index + 1 :]:
             if continuation and not continuation[:1].isspace():
                 break
@@ -327,6 +335,26 @@ def _log_summary(path: Path) -> str:
             parts.pop()
         return _fold_scalar(parts) if parts[0] else ""
     return ""
+
+
+def _learning_line(path: Path) -> str:
+    """One learning as the sweep's list shows it, by path alone when it has no readable title."""
+    values = (_frontmatter_value(path, "title"), _frontmatter_value(path, "summary"))
+    about = " | ".join(filter(None, values))
+    return f"- learnings/{path.name}: {about}" if about else f"- learnings/{path.name}"
+
+
+def _backlog_lines(text: str) -> list[str]:
+    """Each kind heading and item title line of a backlog, marking the items that have detail."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    listed: list[str] = []
+    for index, line in enumerate(lines, start=1):
+        if line.startswith("## "):
+            listed.append(f"#{line}")
+        elif line.startswith("- "):
+            has_detail = index < len(lines) and lines[index][:1].isspace()
+            listed.append(f"{line} (has detail)" if has_detail else line)
+    return listed
 
 
 class Sweep:
@@ -545,11 +573,15 @@ class Sweep:
         # A project registered on another machine has no folder until its first
         # page is written, and the model runs inside the folder.
         target.project_dir.mkdir(parents=True, exist_ok=True)
+        existing_memory = self._existing_memory(target)
+        reserved_chars = max(0, len(existing_memory) - MEMORY_LIST_ALLOWANCE)
         prompt = _render_template(
             PROMPT_PATH,
             manual=manual,
-            transcript="" if manual else _transcript_text(job.window),
-            existing_memory=self._existing_memory(target),
+            transcript=""
+            if manual
+            else _transcript_text(job.window, reserved_chars=reserved_chars),
+            existing_memory=existing_memory,
             git_context=_git_context(job.cwd),
             capture_criteria=CRITERIA_PATH.read_text(encoding="utf-8"),
             vault_cli=self.vault.command if self.vault else "",
@@ -786,7 +818,7 @@ class Sweep:
             if NOTHING_TO_RECORD in result.text and not changes.touched() and not changes.deleted:
                 notes.append("nothing to record")
             found = self._find_log(target, job.session_id)
-            note = _log_summary(found[0]) if found else ""
+            note = _frontmatter_value(found[0], "summary") if found else ""
             commit_clause = self._commit(note, own_lock=lock.path)
             commit_clause += self._sync_clause(lock.path)
             synced = True
@@ -846,16 +878,23 @@ class Sweep:
             suffix,
         )
 
-    def _existing_memory(self, target: Target, *, max_chars: int = 50_000) -> str:
-        """Concatenate this project's backlog and learnings so the agent can dedup and refine."""
-        parts: list[str] = []
-        with contextlib.suppress(OSError):
-            parts.append(f"# backlog.md\n{target.backlog_path.read_text(encoding='utf-8')}")
+    def _existing_memory(self, target: Target) -> str:
+        """List every learning and backlog item, so the agent can match a candidate to any of them.
+
+        A list rather than the text, since a project's full text outgrows any size worth
+        sending and a cut would hide pages. The agent opens the few that look related.
+        """
+        sections: list[str] = []
         if target.learnings_dir.is_dir():
-            for f in sorted(target.learnings_dir.glob("*.md")):
-                with contextlib.suppress(OSError):
-                    parts.append(f"# learnings/{f.name}\n{f.read_text(encoding='utf-8')}")
-        return "\n\n".join(parts)[:max_chars]
+            pages = sorted(
+                path for path in target.learnings_dir.glob("*.md") if not is_debris(path.name)
+            )
+            heading = f"## learnings/ ({len(pages)} pages)"
+            sections.append("\n".join([heading, *map(_learning_line, pages)]))
+        with contextlib.suppress(OSError):
+            backlog = target.backlog_path.read_text(encoding="utf-8", errors="replace")
+            sections.append("\n".join(["## backlog.md", *_backlog_lines(backlog)]))
+        return "\n\n".join(sections)
 
     def _spawn_detached(self, job: SweepJob | None) -> bool:
         """Run the worker in a daemon that outlives session teardown; True once it started."""

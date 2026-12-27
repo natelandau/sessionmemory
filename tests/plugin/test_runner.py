@@ -183,6 +183,17 @@ def test_runner_threads_save_transcript_into_args() -> None:
     assert "--no-session-persistence" in args
 
 
+def test_build_args_pairs_safe_mode_with_the_tool_list() -> None:
+    """Verify the two startup options appear together, since the tool list alone enlarges it."""
+    reduced = build_args(model="m")
+    full = build_args(model="m", reduced_startup=False)
+
+    assert "--safe-mode" in reduced
+    assert reduced[reduced.index("--tools") + 1] == "Bash,Read,Edit,Write"
+    assert "--safe-mode" not in full
+    assert "--tools" not in full
+
+
 def test_build_args_model_reflects_argument() -> None:
     """Verify the --model flag reflects the model argument."""
     # Given a custom model / When building args
@@ -395,9 +406,11 @@ def test_parse_stream_json_ignores_an_empty_result_string() -> None:
 
 def test_run_maps_a_timeout_to_a_negative_exit_code(monkeypatch) -> None:
     """Verify a subprocess timeout is reported as a structured failure, not raised."""
+    calls: list[object] = []
 
     # Given subprocess.run replaced with one that always times out
-    def _raise(*_args, **_kwargs) -> None:
+    def _raise(*args, **_kwargs) -> None:
+        calls.append(args)
         raise subprocess.TimeoutExpired(cmd=["claude"], timeout=180)
 
     monkeypatch.setattr(runner_mod.subprocess, "run", _raise)
@@ -411,6 +424,7 @@ def test_run_maps_a_timeout_to_a_negative_exit_code(monkeypatch) -> None:
     assert result.changed_files == []
     assert "timed out" in result.stderr
     assert result.billed is True
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -502,6 +516,54 @@ def test_run_names_a_missing_working_directory_rather_than_the_binary(monkeypatc
     assert result.exit_code == -4
     assert "/vault/projects/gone" in result.stderr
     assert "claude" not in result.stderr
+
+
+def test_run_repeats_without_safe_mode_when_claude_rejects_it(monkeypatch, caplog) -> None:
+    """Verify an older claude still sweeps, with its full setup, and the log says why."""
+    calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def _reject_safe_mode(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        calls.append((args, kwargs))
+        if "--safe-mode" in args:
+            return subprocess.CompletedProcess(
+                args=args, returncode=1, stdout="", stderr="error: unknown option '--safe-mode'\n"
+            )
+        return subprocess.CompletedProcess(
+            args=args, returncode=0, stdout=_stream("/vault/note.md"), stderr=""
+        )
+
+    monkeypatch.setattr(runner_mod.subprocess, "run", _reject_safe_mode)
+
+    with caplog.at_level("WARNING", logger="sessionmemory"):
+        result = ClaudeRunner().run("prompt", cwd="/repo")
+
+    assert result.success is True
+    assert result.changed_files == ["/vault/note.md"]
+    assert len(calls) == 2
+    (_, first), (second_args, second) = calls
+    assert "--safe-mode" not in second_args
+    assert "--tools" not in second_args
+    assert second == first
+    assert [r.levelname for r in caplog.records if "--safe-mode" in r.getMessage()] == ["WARNING"]
+
+
+@pytest.mark.parametrize(
+    "stderr", ["error: unknown option '--other'", "API Error: spend limit reached", ""]
+)
+def test_run_never_repeats_another_failure(monkeypatch, stderr: str) -> None:
+    """Verify any other failure is reported once, since a second run can cost money."""
+    calls: list[list[str]] = []
+
+    def _fail(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
+        calls.append(args)
+        return subprocess.CompletedProcess(args=args, returncode=1, stdout="", stderr=stderr)
+
+    monkeypatch.setattr(runner_mod.subprocess, "run", _fail)
+
+    result = ClaudeRunner().run("prompt", cwd="/repo")
+
+    assert result.success is False
+    assert len(calls) == 1
 
 
 def _raise_timeout_with(output: bytes | str | None) -> Callable[..., None]:

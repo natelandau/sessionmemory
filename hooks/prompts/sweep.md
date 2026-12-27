@@ -28,6 +28,8 @@ transcript, read this conversation.
 - Create a learning with the CLI, never with the Write tool: the CLI owns the
   filename, the uuid, and the dates. Use Write and Edit on a page after the CLI
   has created it, and on any page that already exists.
+- Write notes in plain, complete sentences. Never use an em-dash; use a comma, a
+  period, or a colon.
 - Keep a learning under 8KB. More detail is a second learning, not a longer one.
   A log has no size limit.
 - Never write outside this project's folder.
@@ -66,7 +68,12 @@ as your last line.
 
 ### 1. Learnings
 
-Read `<existing-memory>` first. A fact already recorded is refined in place with
+`<existing-memory>` lists every learning by path, title, and summary, and every backlog
+item by its title line. It does not hold their full text. Compare each candidate with
+the list, and search the pages for the distinctive words of every candidate in one
+command, run in this project's folder in the vault, not in the repository:
+`grep -ioE "<term>|<term>" learnings/*.md | sort -u`. Read every page that could hold
+the fact before you write or refine one. A fact already recorded is refined in place with
 Edit, never written a second time. Refining replaces the old condition with the
 one that holds now; a page never says "formerly" or "used to", since git holds
 what it used to say.
@@ -88,7 +95,9 @@ ones.
 A session can be swept again after a person deleted a page it wrote. For each
 remaining candidate, run `git log --oneline -S"<distinctive term>" -- learnings/` in
 this project's folder. If it prints a commit and no page in `learnings/` holds the
-fact, someone removed it: drop the candidate.
+fact, read what was removed: `git log -p -S"<distinctive term>" -- learnings/`. Drop the
+candidate only when a removed page stated the same fact. A page that only mentions the
+term is not a match.
 
 For each candidate that survives and passes ALL THREE gates:
 
@@ -129,11 +138,15 @@ a fact worth keeping is a learning (job 1).
 A session can be swept again long after it deferred some work, so the transcript can
 hold work that was finished or declined later. Before adding an item:
 
+- Compare it with every backlog title in `<existing-memory>`. If one is close, read that
+  item and its detail in `backlog.md`. If it is the same work, edit that item instead of
+  adding a second one.
 - Search the code in `{{repo}}` and `git -C {{repo}} log --oneline` for the work. If it
   is done, do not add the item.
 - Run `git log --oneline -S"<distinctive term>" -- backlog.md` in this project's folder.
-  If it prints a commit and `backlog.md` no longer holds the item, someone removed it:
-  do not add it again.
+  If it prints a commit and `backlog.md` no longer holds the item, read what was removed:
+  `git log -p -S"<distinctive term>" -- backlog.md`. Leave the item out only when a removed
+  item was the same work. An item that only mentions the term is not a match.
 
 Keep the title to one short sentence. The detail is optional; drop `--detail-file -`
 and the heredoc when there is none. Use it for the context a later session needs to
@@ -172,7 +185,8 @@ build, ci, decide. A question only the user can answer ("decide whether ...") is
 not work to do: add it with `--kind decide`, which files it under `## decide`,
 and phrase the title as a question. Work the transcript shows was finished has its
 line and its indented detail deleted, and so does an item that will never be
-done; make both edits directly. The line has no checkbox, so never tick or
+done. Read the item's detail in `backlog.md` before deleting it, since part of the work
+can still be open, then make the edit directly. The line has no checkbox, so never tick or
 annotate it; git history is the record of what was done.
 
 ### 3. Specs

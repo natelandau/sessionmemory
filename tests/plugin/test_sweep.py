@@ -571,6 +571,29 @@ def test_compose_fits_a_large_conversation(tmp_path: Path, monkeypatch: pytest.M
     assert "oldest xxx" not in prompt
 
 
+def test_compose_drops_conversation_to_fit_a_large_memory_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a memory list past its allowance stays whole and the oldest messages make room."""
+    monkeypatch.setattr(sweep_mod, "CONVERSATION_CHAR_LIMIT", 3000)
+    monkeypatch.setattr(sweep_mod, "MEMORY_LIST_ALLOWANCE", 100)
+    target = _target_at(tmp_path / "vault")
+    sweep = Sweep(
+        store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]), vault=_FakeVault(target)
+    )
+    window = [_user("oldest " + "x" * 900), _user("newest " + "x" * 900)]
+    job = SweepJob(window=window, cwd=str(tmp_path), session_id="big")
+
+    _, with_small_list = sweep.compose(job)
+    target.backlog_path.write_text(f"- [S] {'y' * 2000} last word\n", encoding="utf-8")
+    _, with_large_list = sweep.compose(job)
+
+    assert "oldest xxx" in with_small_list
+    assert "oldest xxx" not in with_large_list
+    assert "newest xxx" in with_large_list
+    assert "last word" in with_large_list
+
+
 def test_gate_skips_a_subagent_event(tmp_path: Path) -> None:
     """Verify a hook that fires inside a subagent never sweeps the main conversation."""
     # Given a session long enough to sweep, and an event raised inside a subagent
@@ -1325,20 +1348,70 @@ def test_existing_memory_without_a_learnings_directory(tmp_path: Path) -> None:
     assert "learnings/" not in result
 
 
-def test_existing_memory_concatenates_backlog_and_learnings(tmp_path: Path) -> None:
-    """Verify the backlog and every learning file are concatenated for the agent to read."""
-    # Given a backlog and one learning file
+def test_existing_memory_lists_every_learning_and_backlog_item(tmp_path: Path) -> None:
+    """Verify the sweep sees what each page and item is about, without its full text."""
     sweep, target = _sweep_with_data(tmp_path)
-    target.backlog_path.write_text("todo: check the cache", encoding="utf-8")
-    (target.learnings_dir / "a.md").write_text("cache invalidation notes", encoding="utf-8")
+    target.backlog_path.write_text(
+        "# Backlog\n\n## feat\n\n"
+        "- [S] Show the import error - 2026-12-01 [#import]\n  - Seen on the upload page.\n"
+        "- [M] Export invoices as CSV - 2026-12-02 [#export]\n",
+        encoding="utf-8",
+    )
+    (target.learnings_dir / "a.md").write_text(
+        "---\ntitle: Retries need jitter\nsummary: 'Fixed delays line up, so an outage''s\n"
+        "  retries arrive together.'\n---\n\nbody text\n",
+        encoding="utf-8",
+    )
 
-    # When reading existing memory
-    result = sweep._existing_memory(target)
+    lines = sweep._existing_memory(target).splitlines()
 
-    # Then both are concatenated into the result
-    assert "todo: check the cache" in result
-    assert "# learnings/a.md" in result
-    assert "cache invalidation notes" in result
+    assert (
+        "- learnings/a.md: Retries need jitter | "
+        "Fixed delays line up, so an outage's retries arrive together."
+    ) in lines
+    assert "### feat" in lines
+    assert "- [S] Show the import error - 2026-12-01 [#import] (has detail)" in lines
+    assert "- [M] Export invoices as CSV - 2026-12-02 [#export]" in lines
+    assert not any("body text" in line or "upload page" in line for line in lines)
+
+
+@pytest.mark.parametrize("content", [b"plain\n", b"\xff\xfe"], ids=["no frontmatter", "not utf-8"])
+def test_existing_memory_lists_a_learning_it_cannot_read(tmp_path: Path, content: bytes) -> None:
+    """Verify a page with no readable title still shows, so the sweep knows to open it."""
+    sweep, target = _sweep_with_data(tmp_path)
+    (target.learnings_dir / "a.md").write_bytes(content)
+
+    assert "- learnings/a.md" in sweep._existing_memory(target).splitlines()
+
+
+@pytest.mark.parametrize("content", ["", "\n \n"], ids=["empty", "blank lines"])
+def test_existing_memory_accepts_a_backlog_with_no_text(tmp_path: Path, content: str) -> None:
+    """Verify a backlog a person emptied lists no items instead of stopping the sweep."""
+    sweep, target = _sweep_with_data(tmp_path)
+    target.backlog_path.write_text(content, encoding="utf-8")
+
+    assert sweep._existing_memory(target).splitlines()[-1] == "## backlog.md"
+
+
+def test_existing_memory_leaves_out_sync_conflict_copies(tmp_path: Path) -> None:
+    """Verify a sync tool's stale copy is not offered as a learning the sweep could refine."""
+    sweep, target = _sweep_with_data(tmp_path)
+    (target.learnings_dir / "a.sync-conflict-20261227-101010-ABCDEFG.md").write_text(
+        "---\ntitle: Stale copy\n---\n", encoding="utf-8"
+    )
+
+    assert "Stale copy" not in sweep._existing_memory(target)
+
+
+def test_existing_memory_has_no_size_limit(tmp_path: Path) -> None:
+    """Verify the last page of a large field is listed, so no page can be duplicated unseen."""
+    sweep, target = _sweep_with_data(tmp_path)
+    for number in range(400):
+        (target.learnings_dir / f"{number:03}.md").write_text(
+            f"---\ntitle: Fact {number}\nsummary: {'s' * 200}\n---\n", encoding="utf-8"
+        )
+
+    assert "learnings/399.md: Fact 399" in sweep._existing_memory(target)
 
 
 # ---------------------------------------------------------------------------
@@ -1645,13 +1718,13 @@ def test_run_job_commit_carries_the_log_summary(tmp_path: Path) -> None:
     assert vault.notes == ["Made the handler idempotent"]
 
 
-def test_log_summary_unquotes_the_first_summary_line(tmp_path: Path) -> None:
-    """Verify _log_summary reads a quoted frontmatter summary and ignores body lines."""
+def test_frontmatter_value_unquotes_the_first_summary_line(tmp_path: Path) -> None:
+    """Verify _frontmatter_value reads a quoted frontmatter summary and ignores body lines."""
     path = tmp_path / "log.md"
     path.write_text('---\nsummary: "Fixed it: done"\n---\n\nsummary: not this\n', encoding="utf-8")
 
-    assert sweep_mod._log_summary(path) == "Fixed it: done"
-    assert sweep_mod._log_summary(tmp_path / "missing.md") == ""
+    assert sweep_mod._frontmatter_value(path, "summary") == "Fixed it: done"
+    assert sweep_mod._frontmatter_value(tmp_path / "missing.md", "summary") == ""
 
 
 # Rendered by the CLI's own `frontmatter.serialize`, which wraps at 88 columns.
@@ -1690,7 +1763,7 @@ _WRAPPED_SUMMARIES = [
 
 
 @pytest.mark.parametrize(("summary_yaml", "expected"), _WRAPPED_SUMMARIES)
-def test_log_summary_folds_a_wrapped_summary(
+def test_frontmatter_value_folds_a_wrapped_summary(
     tmp_path: Path, summary_yaml: str, expected: str
 ) -> None:
     """Verify a summary the CLI wrapped onto continuation lines is read whole and unquoted."""
@@ -1700,10 +1773,10 @@ def test_log_summary_folds_a_wrapped_summary(
         f"---\ntitle: t\n{summary_yaml}session_id: abc\n---\n\nbody\n", encoding="utf-8"
     )
     # When reading the summary / Then the whole sentence comes back on one line
-    assert sweep_mod._log_summary(path) == expected
+    assert sweep_mod._frontmatter_value(path, "summary") == expected
 
 
-def test_log_summary_matches_the_cli_serializer(tmp_path: Path) -> None:
+def test_frontmatter_value_matches_the_cli_serializer(tmp_path: Path) -> None:
     """Verify every wrapped form the CLI's serializer produces reads back to the original."""
     summaries = [expected for _, expected in _WRAPPED_SUMMARIES]
     for index, summary in enumerate(summaries):
@@ -1713,7 +1786,7 @@ def test_log_summary_matches_the_cli_serializer(tmp_path: Path) -> None:
             serialize({"summary": summary, "session_id": "s"}, "body"), encoding="utf-8"
         )
         # When reading the summary / Then it round-trips
-        assert sweep_mod._log_summary(path) == summary
+        assert sweep_mod._frontmatter_value(path, "summary") == summary
 
 
 # (summary as written, summary as a commit body shows it). Each needs an escape or a
@@ -1738,13 +1811,15 @@ _ESCAPED_SUMMARIES = [
 
 
 @pytest.mark.parametrize(("summary", "expected"), _ESCAPED_SUMMARIES)
-def test_log_summary_decodes_every_yaml_escape(tmp_path: Path, summary: str, expected: str) -> None:
+def test_frontmatter_value_decodes_every_yaml_escape(
+    tmp_path: Path, summary: str, expected: str
+) -> None:
     """Verify a summary the CLI escaped reads back decoded, on one line, with no raw escape."""
     # Given a log written by the CLI's own serializer
     path = tmp_path / "log.md"
     path.write_text(serialize({"summary": summary, "session_id": "s"}, "body"), encoding="utf-8")
     # When reading the summary
-    folded = sweep_mod._log_summary(path)
+    folded = sweep_mod._frontmatter_value(path, "summary")
     # Then every escape is decoded and every control character is gone
     assert folded == expected
     assert "\\" not in folded

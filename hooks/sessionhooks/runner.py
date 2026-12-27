@@ -16,10 +16,13 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from sessionhooks import log
 from sessionhooks.config import DEFAULT_SWEEP_TIMEOUT
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+_log = log.logger("runner")
 
 HEADLESS_ENV = "SESSIONMEMORY_HEADLESS"
 # The log's title, handed to the model's environment because a model asked to type
@@ -39,6 +42,10 @@ OUTRANKING_AUTH_ENV = (
 # may revert.
 MUTATING_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 DEFAULT_MODEL = "claude-sonnet-4-6"
+# The vault CLI creates every note through Bash; the file tools read and refine them.
+SWEEP_TOOLS = "Bash,Read,Edit,Write"
+# What `claude` prints, before any model call, when its version has no such option.
+SAFE_MODE_REJECTED = "unknown option '--safe-mode'"
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,19 +101,23 @@ def build_env(*, base: Mapping[str, str], extra: Mapping[str, str] | None = None
     return env
 
 
-def build_args(*, model: str, save_transcript: bool = True) -> list[str]:
+def build_args(
+    *, model: str, save_transcript: bool = True, reduced_startup: bool = True
+) -> list[str]:
     """Construct the `claude -p` CLI args for the sweep.
 
-    `--allowedTools` pre-approves rather than restricts, so the agent still
-    reaches Bash and must: every note it writes is created by the vault CLI, not
-    by a file tool. Narrowing the tool set with `--tools` would leave the sweep
-    able to edit notes it can no longer create.
+    `--allowedTools` pre-approves rather than restricts, so with or without
+    `reduced_startup` the agent reaches Bash, which it needs to run the vault CLI.
 
     Args:
         model: The model to run the sweep under.
         save_transcript: When False, add --no-session-persistence so the sweep's
             own session is not written to ~/.claude/projects. Defaults to True so
             the sweep's API-token usage stays auditable in the transcript.
+        reduced_startup: Start without the person's CLAUDE.md files, plugins, skills,
+            hooks, and MCP servers, and with only `SWEEP_TOOLS`, since every request
+            in the run pays for what startup loads. False suits a `claude` that has
+            no safe mode.
     """
     args = [
         "claude",
@@ -118,8 +129,12 @@ def build_args(*, model: str, save_transcript: bool = True) -> list[str]:
         "--verbose",
         "--allowedTools",
         "Read,Write,Edit",
-        "--dangerously-skip-permissions",
     ]
+    if reduced_startup:
+        # Never one without the other: outside safe mode, a restricted tool list drops the
+        # tool that loads the rest on demand, and startup grows instead of shrinking.
+        args += ["--safe-mode", "--tools", SWEEP_TOOLS]
+    args.append("--dangerously-skip-permissions")
     if not save_transcript:
         args.append("--no-session-persistence")
     return args
@@ -223,9 +238,28 @@ class ClaudeRunner:
         self.save_transcript = save_transcript
         self.extra_env = dict(extra_env) if extra_env else {}
 
-    def _build_args(self) -> list[str]:
+    def _build_args(self, *, reduced_startup: bool = True) -> list[str]:
         """Build the CLI args for this runner's configured model and persistence."""
-        return build_args(model=self.model, save_transcript=self.save_transcript)
+        return build_args(
+            model=self.model,
+            save_transcript=self.save_transcript,
+            reduced_startup=reduced_startup,
+        )
+
+    def _execute(
+        self, args: list[str], prompt: str, *, cwd: str, env: Mapping[str, str]
+    ) -> subprocess.CompletedProcess[str]:
+        """Run `claude -p` once, raising whatever `subprocess.run` raises."""
+        return subprocess.run(  # noqa: S603 - args are build_args, not user input
+            args,
+            input=prompt,
+            capture_output=True,
+            text=True,
+            timeout=self.timeout,
+            cwd=cwd,
+            env=env,
+            check=False,
+        )
 
     def run(
         self, prompt: str, *, cwd: str, extra_env: Mapping[str, str] | None = None
@@ -234,24 +268,26 @@ class ClaudeRunner:
 
         `extra_env` is merged over the runner's own `extra_env` for this run only.
 
+        A `claude` that has no safe mode rejects the option before it calls the model,
+        so that one failure is repeated with the full startup. No other failure is,
+        since a second run can cost money.
+
         Failures map to negative exit codes: timeout -2, claude-not-found -3,
         cwd-not-found -4, OSError -5, and `success` is False on each. A timed-out run
         still reports the files its partial output names, since a write it made before
         the kill must be checked like any other; every other failure reports none.
         """
-        args = self._build_args()
         env = build_env(base=os.environ, extra={**self.extra_env, **(extra_env or {})})
         try:
-            proc = subprocess.run(  # noqa: S603 - args are build_args, not user input
-                args,
-                input=prompt,
-                capture_output=True,
-                text=True,
-                timeout=self.timeout,
-                cwd=cwd,
-                env=env,
-                check=False,
-            )
+            proc = self._execute(self._build_args(), prompt, cwd=cwd, env=env)
+            if proc.returncode != 0 and SAFE_MODE_REJECTED in (proc.stderr or ""):
+                _log.warning(
+                    "claude has no --safe-mode, so this sweep starts with the full setup; "
+                    "update Claude Code to make sweeps cheaper"
+                )
+                proc = self._execute(
+                    self._build_args(reduced_startup=False), prompt, cwd=cwd, env=env
+                )
         except subprocess.TimeoutExpired as exc:
             tools, _ = parse_stream_json(partial_stream(exc.stdout))
             return RunResult(
