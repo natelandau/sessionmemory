@@ -299,11 +299,11 @@ def _fold_scalar(parts: list[str]) -> str:
     return " ".join(_UNSHOWABLE_RE.sub(" ", value).split())
 
 
-def _log_summary(path: Path) -> str:
-    """The `summary:` of a log's frontmatter, folded onto one line and unquoted, or ''.
+def _frontmatter_value(path: Path, key: str) -> str:
+    """One string value of a page's frontmatter, folded onto one line and unquoted, or ''.
 
-    The CLI wraps a long summary onto indented continuation lines, so every line after
-    `summary:` up to the next column-0 key belongs to it.
+    The CLI wraps a long value onto indented continuation lines, so every line after
+    `key:` up to the next column-0 key belongs to it.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -316,9 +316,9 @@ def _log_summary(path: Path) -> str:
     # which `str.splitlines` would also split on.
     lines = block.group(0).split("\n")[1:]
     for index, line in enumerate(lines):
-        if not line.startswith("summary:"):
+        if not line.startswith(f"{key}:"):
             continue
-        parts = [line.removeprefix("summary:").strip()]
+        parts = [line.removeprefix(f"{key}:").strip()]
         for continuation in lines[index + 1 :]:
             if continuation and not continuation[:1].isspace():
                 break
@@ -327,6 +327,25 @@ def _log_summary(path: Path) -> str:
             parts.pop()
         return _fold_scalar(parts) if parts[0] else ""
     return ""
+
+
+def _learning_line(path: Path) -> str:
+    """One learning as the sweep's list shows it, by path alone when it has no readable title."""
+    about = [value for key in ("title", "summary") if (value := _frontmatter_value(path, key))]
+    return f"- learnings/{path.name}" + (f": {' | '.join(about)}" if about else "")
+
+
+def _backlog_lines(text: str) -> list[str]:
+    """Each kind heading and item title line of a backlog, marking the items that have detail."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    listed: list[str] = []
+    for index, line in enumerate(lines):
+        if line.startswith("## "):
+            listed.append(f"#{line}")
+        elif line.startswith("- "):
+            has_detail = index + 1 < len(lines) and lines[index + 1][:1].isspace()
+            listed.append(f"{line} (has detail)" if has_detail else line)
+    return listed
 
 
 class Sweep:
@@ -786,7 +805,7 @@ class Sweep:
             if NOTHING_TO_RECORD in result.text and not changes.touched() and not changes.deleted:
                 notes.append("nothing to record")
             found = self._find_log(target, job.session_id)
-            note = _log_summary(found[0]) if found else ""
+            note = _frontmatter_value(found[0], "summary") if found else ""
             commit_clause = self._commit(note, own_lock=lock.path)
             commit_clause += self._sync_clause(lock.path)
             synced = True
@@ -846,16 +865,21 @@ class Sweep:
             suffix,
         )
 
-    def _existing_memory(self, target: Target, *, max_chars: int = 50_000) -> str:
-        """Concatenate this project's backlog and learnings so the agent can dedup and refine."""
-        parts: list[str] = []
-        with contextlib.suppress(OSError):
-            parts.append(f"# backlog.md\n{target.backlog_path.read_text(encoding='utf-8')}")
+    def _existing_memory(self, target: Target) -> str:
+        """List every learning and backlog item, so the agent can match a candidate to any of them.
+
+        A list rather than the text, since a project's full text outgrows any size worth
+        sending and a cut would hide pages. The agent opens the few that look related.
+        """
+        sections: list[str] = []
         if target.learnings_dir.is_dir():
-            for f in sorted(target.learnings_dir.glob("*.md")):
-                with contextlib.suppress(OSError):
-                    parts.append(f"# learnings/{f.name}\n{f.read_text(encoding='utf-8')}")
-        return "\n\n".join(parts)[:max_chars]
+            pages = sorted(target.learnings_dir.glob("*.md"))
+            heading = f"## learnings/ ({len(pages)} pages)"
+            sections.append("\n".join([heading, *map(_learning_line, pages)]))
+        with contextlib.suppress(OSError):
+            backlog = target.backlog_path.read_text(encoding="utf-8", errors="replace")
+            sections.append("\n".join(["## backlog.md", *_backlog_lines(backlog)]))
+        return "\n\n".join(sections)
 
     def _spawn_detached(self, job: SweepJob | None) -> bool:
         """Run the worker in a daemon that outlives session teardown; True once it started."""

@@ -68,7 +68,11 @@ as your last line.
 
 ### 1. Learnings
 
-Read `<existing-memory>` first. A fact already recorded is refined in place with
+`<existing-memory>` lists every learning by path, title, and summary, and every backlog
+item by its title line. It does not hold their full text. Compare each candidate with
+the list, and search the pages for its distinctive words:
+`grep -il "<term>" learnings/*.md`. Read every page that could hold the fact before you
+write or refine one. A fact already recorded is refined in place with
 Edit, never written a second time. Refining replaces the old condition with the
 one that holds now; a page never says "formerly" or "used to", since git holds
 what it used to say.
@@ -131,6 +135,9 @@ a fact worth keeping is a learning (job 1).
 A session can be swept again long after it deferred some work, so the transcript can
 hold work that was finished or declined later. Before adding an item:
 
+- Compare it with every backlog title in `<existing-memory>`. If one is close, read that
+  item and its detail in `backlog.md`. If it is the same work, edit that item instead of
+  adding a second one.
 - Search the code in `{{repo}}` and `git -C {{repo}} log --oneline` for the work. If it
   is done, do not add the item.
 - Run `git log --oneline -S"<distinctive term>" -- backlog.md` in this project's folder.
@@ -174,7 +181,8 @@ build, ci, decide. A question only the user can answer ("decide whether ...") is
 not work to do: add it with `--kind decide`, which files it under `## decide`,
 and phrase the title as a question. Work the transcript shows was finished has its
 line and its indented detail deleted, and so does an item that will never be
-done; make both edits directly. The line has no checkbox, so never tick or
+done. Read the item's detail in `backlog.md` before deleting it, since part of the work
+can still be open, then make the edit directly. The line has no checkbox, so never tick or
 annotate it; git history is the record of what was done.
 
 ### 3. Specs

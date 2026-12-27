@@ -372,6 +372,10 @@ If you swept the session by hand, the pass reads only the messages after that sw
 the conversation is over 500,000 characters, the pass drops the oldest messages until the
 rest fits, and the hooks log says how many it dropped.
 
+The pass also gets a list of every learning and backlog item the project has, and opens
+the ones that relate to the conversation. It can then update a page instead of writing a
+second one.
+
 Only main conversations are swept. The hooks log names the reason for each session that
 the pass skips:
 
@@ -562,8 +566,8 @@ A manual sweep and a later automatic sweep of the same session write the same lo
 The automatic sweep receives the page that the manual sweep wrote and carries its dated
 blocks forward.
 
-The manual sweep reads the project's learnings and backlog into your session, up to
-50,000 characters. If Claude Code compacted the session, the sweep also reads the messages
+The manual sweep reads a list of the project's learnings and backlog items into your
+session, and opens the ones that relate to it. If Claude Code compacted the session, the sweep also reads the messages
 from before the compaction back in, which uses more context. A sweep before you run
 `/compact` uses less.
 
