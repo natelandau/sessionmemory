@@ -534,7 +534,7 @@ def test_run_repeats_without_safe_mode_when_claude_rejects_it(monkeypatch, caplo
 
     monkeypatch.setattr(runner_mod.subprocess, "run", _reject_safe_mode)
 
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("WARNING", logger="sessionmemory"):
         result = ClaudeRunner().run("prompt", cwd="/repo")
 
     assert result.success is True
