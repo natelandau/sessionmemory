@@ -133,7 +133,7 @@ def test_write_log_without_a_title_or_environment_is_refused(workspace, monkeypa
 
 
 def test_write_log_prints_only_the_page_path(workspace):
-    """Verify log without --json prints the page's path and nothing else, as `new` does."""
+    """Verify write-log without --json prints the page's path and nothing else, as `new` does."""
     vault, _ = workspace
     first = runner.invoke(
         app, ["write-log", "--session-id", "s6", "--title", "Work", "--body", "one"]

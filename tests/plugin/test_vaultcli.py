@@ -196,7 +196,6 @@ def test_inject_tells_the_cli_how_the_reader_must_invoke_it(marked_vault, stub_c
 
     recorded = (stub_cli.parent / "args.txt").read_text(encoding="utf-8").split()
     assert recorded[0] == "session-context"
-    assert "--cli-name" in recorded
     assert recorded[recorded.index("--cli-name") + 1] == str(cli.cli)
 
 

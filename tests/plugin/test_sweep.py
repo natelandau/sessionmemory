@@ -2701,7 +2701,7 @@ def test_the_log_command_carries_no_body(sweep_factory, tmp_path):
 
     assert "--body" not in command
     assert "--session-id abc" in command
-    assert "log" in command
+    assert " write-log " in command
 
 
 @pytest.fixture

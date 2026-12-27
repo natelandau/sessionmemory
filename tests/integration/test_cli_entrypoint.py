@@ -114,6 +114,14 @@ def test_unknown_command_with_a_suggestion_does_not_blame_the_release():
     ]
 
 
+def test_unknown_command_never_suggests_a_deprecated_name():
+    """Verify a typo close to a hidden name is not answered with it."""
+    result = CliRunner().invoke(app, ["injct"])
+
+    assert result.exit_code == 2
+    assert _error_lines(result.output)[0] == "No such command 'injct'. Did you mean 'init'?"
+
+
 @pytest.mark.parametrize(
     ("argv", "expected"),
     [
@@ -156,7 +164,8 @@ def test_help_lists_everyday_commands_before_plugin_internals():
     out = CliRunner().invoke(app, ["--help"]).stdout
 
     assert out.index("Everyday") < out.index("search") < out.index("Plugin internals")
-    listed = [line.strip("│ ").split(" ")[0] for line in out.splitlines()]
-    plugin_commands = listed[out[: out.index("Plugin internals")].count("\n") :]
-    assert {"session-context", "write-log"} <= set(plugin_commands)
-    assert {"inject", "log"}.isdisjoint(listed)
+    plugin_panel = out.partition("Plugin internals")[2]
+    assert "│ session-context " in plugin_panel
+    assert "│ write-log " in plugin_panel
+    assert "│ inject " not in out
+    assert "│ log " not in out
