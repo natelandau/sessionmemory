@@ -251,16 +251,18 @@ cloning a vault, or when `doctor` reports an index problem, run
 
 ## Settings
 
-Settings live in `~/.claude/sessionmemory.toml`, and a project can override any key in
-`<checkout>/.claude/sessionmemory.toml`. Every key is optional.
+Settings live in `~/.claude/sessionmemory.toml`, and a project can override any key
+except `vault.sync` and `projects.exclude` in `<checkout>/.claude/sessionmemory.toml`.
+Every key is optional.
 
-| Key              | Default | What it does                                             |
-| ---------------- | ------- | -------------------------------------------------------- |
-| `vault.root`     | unset   | Where the vault is                                       |
-| `inject.enabled` | `true`  | Show the vault's titles at session start                 |
-| `sweep.enabled`  | `true`  | Record each session into the vault when it ends          |
-| `local.link`     | `true`  | Link private files into the checkout at session start    |
-| `log.level`      | `info`  | The plugin's log level: debug, info, warning, error, off |
+| Key                | Default | What it does                                             |
+| ------------------ | ------- | -------------------------------------------------------- |
+| `vault.root`       | unset   | Where the vault is                                       |
+| `projects.exclude` | `[]`    | Folders kept out of the vault                            |
+| `inject.enabled`   | `true`  | Show the vault's titles at session start                 |
+| `sweep.enabled`    | `true`  | Record each session into the vault when it ends          |
+| `local.link`       | `true`  | Link private files into the checkout at session start    |
+| `log.level`        | `info`  | The plugin's log level: debug, info, warning, error, off |
 
 To turn off the automatic sweep for one session, start it with
 `SESSIONMEMORY_SWEEP_ENABLED=false` in its environment. Suggest this for sessions that an

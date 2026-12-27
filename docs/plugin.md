@@ -113,6 +113,9 @@ This project is not registered with the vault, so it has no memory yet. If it is
 The hint spells the CLI the way the session can run it: by name when the tool on `PATH`
 passed the handshake, and by the cached copy's absolute path otherwise.
 
+A folder on your [exclude list](#excluding-folders) is never registered, and its sessions
+receive neither the hint nor memory.
+
 When the hook finds no vault at all, the session receives this instead of memory, since
 the sweep at the end of the session will find none either:
 
@@ -121,9 +124,9 @@ No vault is reachable, so this session has no memory and nothing it does will be
 ```
 
 The hook's timeout is 240 seconds, and it budgets its own worst case: resolving the
-project root 5s, reading the head commit 5s, two version handshakes 10s, the vault commit
+project root 5s, reading the head commit 5s, one version handshake 5s, the vault commit
 45s, the vault sync 130s, one registration check 5s, one registration 5s,
-`sessionmemory local sync` 5s, and `sessionmemory inject` 25s, which is 235 seconds in
+`sessionmemory local sync` 5s, and `sessionmemory inject` 25s, which is 230 seconds in
 all. The sync counts only when `vault.sync` is on. Injection reads no index and
 loads no model, so a first session never waits on the embedding model download.
 
@@ -559,8 +562,8 @@ from before the compaction back in, which uses more context. A sweep before you 
 
 Settings live in `sessionmemory.toml`. Two files are read, and the later one wins per
 key: `~/.claude/sessionmemory.toml`, then `<project>/.claude/sessionmemory.toml`. The
-exception is `vault.sync`, which only the first file sets, because every project shares
-one vault.
+exceptions are `vault.sync`, because every project shares one vault, and
+`projects.exclude`. Only the first file sets them.
 Every key is optional, and omitting the file uses the defaults below. A file that cannot
 be read or parsed is ignored with a warning, so a broken configuration never wedges a
 session.
@@ -569,6 +572,7 @@ session.
 | ------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `vault.root`              | unset                                    | Where the vault is, for the hooks and the CLI, when `SESSIONMEMORY_VAULT` is not exported |
 | `vault.sync`              | `false`                                  | Set true to pull and push the vault with its git remote; read from the global file only   |
+| `projects.exclude`        | `[]`                                     | Folders to keep out of the vault; read from the global file only                          |
 | `inject.enabled`          | `true`                                   | Set false to stop memory injection at session start                                       |
 | `sweep.enabled`           | `true`                                   | Set false to stop the end-of-session pass                                                 |
 | `sweep.model`             | `claude-sonnet-4-6`                      | The model the pass runs on                                                                |
@@ -608,6 +612,37 @@ other value leaves `sweep.enabled` in control.
 
 Both hooks still commit the vault with everything turned off, so a page you write by hand
 still reaches git.
+
+### Excluding folders
+
+To keep a folder out of the vault, list it in `~/.claude/sessionmemory.toml`:
+
+```toml
+[projects]
+exclude = ["~", "~/repos/private-notes", "~/clients/**"]
+```
+
+- A plain path covers a session opened in that exact folder. If the path is a
+  repository's main checkout, it covers the whole repository, with its worktrees.
+- A path that ends in `/**` covers the folder and everything below it. No other wildcard
+  is valid.
+- Each path starts with `/` or `~`.
+
+`"~"` alone covers only a session opened in the home folder. The projects below it are not
+affected. The list applies to one machine, and it is never written to the vault, because
+the vault can sync to a remote.
+
+A session in an excluded folder receives no memory, links no local files, and is not
+swept, by hand or automatically. The hook does not register the folder. A handoff that
+you wrote is still delivered, and both hooks still commit and sync the vault.
+
+If the list has an entry that cannot be used, or the file cannot be read, no folder is
+registered until you correct it. A session in an unregistered folder receives the reason.
+Projects that are already registered continue to work.
+
+To exclude a project that is already registered, add its folder to the list. Its pages
+stay in the vault, and you can still search them, until you run
+[`sessionmemory project remove`](cli.md#sessionmemory-project).
 
 ## Slash commands
 

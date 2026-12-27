@@ -16,6 +16,7 @@ import pytest
 from sessionhooks.commit import CommitOutcome  # ty: ignore[unresolved-import]
 from sessionhooks.vaultcli import (  # ty: ignore[unresolved-import]
     COMMIT_GIT_TIMEOUT,
+    EXCLUDED_REASON,
     ROOT_ENV,
     Lookup,
     VaultCLI,
@@ -604,6 +605,16 @@ def test_project_lookup_reports_an_unregistered_project(tmp_path: Path, mocker) 
         return_value=_completed(1, '{"registered": false}'),
     )
     assert _lookup(tmp_path) == Lookup(None, "project not registered")
+
+
+def test_project_lookup_reports_an_excluded_folder(tmp_path: Path, mocker) -> None:
+    """Verify exclusion outranks registration, so no sweep writes into the project."""
+    mocker.patch(
+        "sessionhooks.vaultcli.subprocess.run",
+        autospec=True,
+        return_value=_completed(0, '{"registered": true, "slug": "demo", "excluded": true}'),
+    )
+    assert _lookup(tmp_path) == Lookup(None, EXCLUDED_REASON)
 
 
 def test_project_lookup_reports_output_that_is_not_json(tmp_path: Path, mocker) -> None:

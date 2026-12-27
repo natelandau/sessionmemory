@@ -75,6 +75,9 @@ WORKER_CLI_TIMEOUT = 120
 # Code's, not ours, so a commit there is best effort.
 COMMIT_GIT_TIMEOUT = 5
 
+# Why a folder on the person's exclude list is never swept, for the log and the manual sweep.
+EXCLUDED_REASON = "folder excluded by [projects] exclude in ~/.claude/sessionmemory.toml"
+
 # The CLI's own contract: 0 success, 1 refused, 2 misconfigured.
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -332,9 +335,13 @@ class VaultCLI:
         payload = _json_object(proc.stdout)
         if payload is None:
             return Lookup(None, "project printed no JSON")
-        if payload.get("registered") is False:
-            return Lookup(None, "project not registered")
-        return Lookup(_flatten(payload))
+        # Exclusion comes first: an excluded project can still be registered.
+        reason = ""
+        if payload.get("excluded") is True:
+            reason = EXCLUDED_REASON
+        elif payload.get("registered") is False:
+            reason = "project not registered"
+        return Lookup(None, reason) if reason else Lookup(_flatten(payload))
 
     def resolve(self, *, cwd: Path, env: Mapping[str, str]) -> dict[str, Any] | None:
         """The `project --json` payload for `cwd`, or None when the CLI could not answer.
