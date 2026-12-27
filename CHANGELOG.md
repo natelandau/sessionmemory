@@ -1,3 +1,24 @@
+## v1.0.0 (2026-12-27)
+
+### BREAKING CHANGE
+
+- `project` findings in `doctor --json` have
+an empty `path`. Read the slug from `project` instead.
+
+### Feat
+
+- **sweep**: run automatic sweeps on Sonnet 5.6 (#52)
+- **cli**: rename log and inject commands (#50)
+- **projects**: keep chosen folders out of the vault (#48)
+
+### Refactor
+
+- **doctor**: clean up project paths and git lookups (#49)
+
+### Perf
+
+- **sweep**: cut what each automatic sweep loads (#51)
+
 ## v0.28.0 (2026-12-27)
 
 ### Feat
