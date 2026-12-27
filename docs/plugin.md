@@ -589,7 +589,7 @@ session.
 | `projects.exclude`        | `[]`                                     | Folders to keep out of the vault; read from the global file only                          |
 | `inject.enabled`          | `true`                                   | Set false to stop memory injection at session start                                       |
 | `sweep.enabled`           | `true`                                   | Set false to stop the end-of-session pass                                                 |
-| `sweep.model`             | `claude-sonnet-4-6`                      | The model the pass runs on                                                                |
+| `sweep.model`             | `claude-sonnet-5-6`                      | The model the pass runs on                                                                |
 | `sweep.min_exchanges`     | `10`                                     | Skip the pass below this many real messages, yours and the agent's                        |
 | `sweep.min_user_messages` | `3`                                      | Skip the pass below this many messages from you                                           |
 | `sweep.min_user_chars`    | `200`                                    | Skip the pass below this many characters from you, in total                               |

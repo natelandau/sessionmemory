@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 CONFIG_NAME = "sessionmemory.toml"
 
-DEFAULT_SWEEP_MODEL = "claude-sonnet-4-6"
+DEFAULT_SWEEP_MODEL = "claude-sonnet-5-6"
 # Counts individual meaningful messages (user + assistant), not paired turns,
 # so this is ~5 back-and-forth turns, a floor that keeps trivial sessions
 # (a quick question, a one-line fix) from triggering a sweep at all.

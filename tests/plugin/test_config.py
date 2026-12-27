@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sessionhooks.config import SessionMemoryConfig  # ty: ignore[unresolved-import]
+from sessionhooks.config import DEFAULT_SWEEP_MODEL, SessionMemoryConfig  # ty: ignore[unresolved-import]
 from sessionhooks.headless import HEADLESS_ENV, is_headless  # ty: ignore[unresolved-import]
 
 if TYPE_CHECKING:
@@ -21,7 +21,7 @@ def test_load_defaults_when_no_files(tmp_path: Path) -> None:
     # Then every field falls back to its default
     assert cfg.inject_enabled is True
     assert cfg.sweep_enabled is True
-    assert cfg.sweep_model == "claude-sonnet-4-6"
+    assert cfg.sweep_model == DEFAULT_SWEEP_MODEL
     assert cfg.min_exchanges == 10
     assert cfg.sweep_save_transcript is True
 

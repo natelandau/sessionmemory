@@ -25,7 +25,7 @@ enabled = true                # set false to stop SessionStart memory injection
 
 [sweep]
 enabled = true                # set false to stop the end-of-session sweep
-model = "claude-sonnet-4-6"   # model for the headless sweep
+model = "claude-sonnet-5-6"   # model for the headless sweep
 min_exchanges = 10            # skip the sweep below this many real messages (user + assistant)
 # The next two are measured on your messages only, so a long agent reply to one
 # short instruction never clears them. Below either floor the whole sweep is
