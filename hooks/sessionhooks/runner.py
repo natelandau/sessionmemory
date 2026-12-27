@@ -50,6 +50,8 @@ class RunResult:
     changed_files: list[str]
     text: str
     stderr: str
+    # Whether the run used tokens, so repeating it costs money again.
+    billed: bool = False
 
 
 class Runner(Protocol):
@@ -179,6 +181,19 @@ def parse_stream_json(stdout: str) -> tuple[list[dict[str, str]], str]:
     return tools_used, result_text
 
 
+def reported_cost(stdout: str) -> float:
+    """The dollars claude's final `result` entry says the run cost, or 0 when it names none."""
+    for line in reversed(stdout.splitlines()):
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(entry, dict) and entry.get("type") == "result":
+            cost = entry.get("total_cost_usd")
+            return float(cost) if isinstance(cost, int | float) else 0.0
+    return 0.0
+
+
 def partial_stream(output: bytes | str | None) -> str:
     """Reduce a killed run's captured stdout to its complete lines.
 
@@ -245,6 +260,7 @@ class ClaudeRunner:
                 changed_files=changed_files(tools),
                 text="",
                 stderr=f"timed out after {self.timeout}s",
+                billed=True,
             )
         except FileNotFoundError as exc:
             # A missing cwd raises the same error as a missing binary, and the
@@ -275,4 +291,5 @@ class ClaudeRunner:
             changed_files=changed_files(tools),
             text=text,
             stderr=proc.stderr or "",
+            billed=bool(tools) or reported_cost(proc.stdout or "") > 0,
         )

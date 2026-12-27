@@ -39,6 +39,8 @@ SWEEP_CHECK_SCRIPT = "sweep-check.py"
 
 # The `entrypoint` Claude Code records on every entry of a `claude -p` run.
 HEADLESS_ENTRYPOINT = "sdk-cli"
+# Claude Code sets the same value in this variable for the hooks it runs.
+ENTRYPOINT_ENV = "CLAUDE_CODE_ENTRYPOINT"
 
 _COMMAND_NAME = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
 _COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)

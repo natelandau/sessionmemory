@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, ClassVar
 from sessionhooks import log, shape
 from sessionhooks.paths import is_within_root
 from sessionhooks.safety import scrub
-from sessionhooks.store import git_safe_env
+from sessionhooks.store import git_safe_env, write_atomic
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -230,17 +230,6 @@ class WriteGuard:
         quarantine_dir.mkdir(parents=True, exist_ok=True)
         return quarantine_dir / f"{uuid.uuid4().hex}-{path.name}"
 
-    @staticmethod
-    def _write_atomic(path: Path, data: bytes) -> None:
-        """Replace `path` with `data` through a temp file in its directory, so a crash leaves one whole copy."""
-        temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-        try:
-            temp.write_bytes(data)
-            temp.replace(path)
-        except OSError:
-            temp.unlink(missing_ok=True)
-            raise
-
     def _restore_local(self, path: Path, problem: str) -> str:
         """Return a file under `local/` to its pre-run content, keeping what it displaces.
 
@@ -256,7 +245,7 @@ class WriteGuard:
         before = self._local_before.get(path.resolve())
         try:
             if before is not None:
-                self._write_atomic(path, before)
+                write_atomic(path, before)
                 restored = True
             else:
                 restored = self._git_restore(path)
@@ -287,7 +276,7 @@ class WriteGuard:
             try:
                 if before is not None:
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    self._write_atomic(path, before)
+                    write_atomic(path, before)
                     restored = True
                 else:
                     restored = self._git_restore(path)

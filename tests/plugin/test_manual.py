@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from sessionhooks import sweep as sweep_mod  # ty: ignore[unresolved-import]
 from sessionhooks.config import SessionMemoryConfig  # ty: ignore[unresolved-import]
+from sessionhooks.failed_sweeps import FailedSweeps  # ty: ignore[unresolved-import]
 from sessionhooks.guard import Target  # ty: ignore[unresolved-import]
 from sessionhooks.manual import (  # ty: ignore[unresolved-import]
     SESSION_ENV,
@@ -21,6 +22,7 @@ from sessionhooks.vaultcli import Lookup, VaultCLI  # ty: ignore[unresolved-impo
 
 from sessionmemory.lib.bootstrap import initialize
 from tests._env import clean_environ
+from tests.plugin._failed_sweep_factory import failed_sweep
 from tests.plugin._store_factory import store_at
 from tests.plugin._transcript_factory import compaction, write_transcript
 from tests.plugin._transcript_factory import user as _user
@@ -251,6 +253,22 @@ def test_begin_deletes_abandoned_files(manual_factory, tmp_path: Path) -> None:
     # Then the abandoned files are gone
     assert not abandoned.earlier_messages_path.exists()
     assert not abandoned.state_path.exists()
+
+
+def test_finish_settles_an_earlier_failed_sweep(manual_factory, tmp_path: Path) -> None:
+    """Verify sweeping a session by hand stops its failed sweep from being retried."""
+    # Given a session whose automatic sweep failed
+    _write_transcript(tmp_path, [_user("chose sqlite")])
+    manual = manual_factory("sess-1")
+    failures = FailedSweeps(manual.store.state_dir)
+    failures.record(failed_sweep("sess-1", cwd=tmp_path))
+
+    # When the person sweeps it by hand
+    manual.begin()
+    manual.finish()
+
+    # Then nothing waits
+    assert failures.all() == []
 
 
 def test_finish_without_begin_is_refused(manual_factory) -> None:

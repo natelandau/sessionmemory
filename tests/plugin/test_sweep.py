@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from sessionhooks import guard as guard_mod  # ty: ignore[unresolved-import]
 from sessionhooks import locks as locks_mod  # ty: ignore[unresolved-import]
 from sessionhooks import sweep as sweep_mod  # ty: ignore[unresolved-import]
 from sessionhooks.commit import CommitOutcome, commit_vault  # ty: ignore[unresolved-import]
@@ -27,7 +28,7 @@ from sessionhooks.vaultcli import WORKER_CLI_TIMEOUT, Lookup  # ty: ignore[unres
 
 from sessionmemory.lib.frontmatter import serialize
 from tests._env import clean_environ
-from tests.plugin._git_factory import git, remote_with_clones
+from tests.plugin._git_factory import git, init_repo, remote_with_clones
 from tests.plugin._store_factory import store_at
 from tests.plugin._transcript_factory import compaction as _compaction
 from tests.plugin._transcript_factory import user as _user
@@ -848,6 +849,29 @@ def test_trigger_spawns_the_detached_worker_when_the_gate_yields_a_job(tmp_path:
     assert spawned[0].cwd == str(tmp_path)
 
 
+def test_a_queued_sweep_reports_its_own_sessions_commits(tmp_path: Path) -> None:
+    """Verify a sweep that waited still counts commits from where its own session started."""
+    # Given a gated session that started at the first commit
+    init_repo(tmp_path)
+    store = store_at(tmp_path)
+    store.save_base_commit(git("rev-parse", "HEAD", cwd=tmp_path))
+    git("commit", "-q", "--allow-empty", "-m", "work of this session", cwd=tmp_path)
+    t_file = tmp_path / "rich.jsonl"
+    _write_transcript(t_file, _meaningful(20))
+    vault = _FakeVault(_target_at(tmp_path / "vault"))
+    sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]), vault)
+    job = sweep._gate({"cwd": str(tmp_path), "transcript_path": str(t_file)})
+    assert job is not None
+
+    # When another session starts before the sweep gets its turn
+    store.save_base_commit(git("rev-parse", "HEAD", cwd=tmp_path))
+    _, prompt = sweep.compose(job)
+
+    # Then the prompt still lists this session's commit
+    listed = prompt.rpartition("<changes>")[2].partition("</changes>")[0]
+    assert "work of this session" in listed
+
+
 def test_trigger_never_raises_when_the_gate_itself_blows_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ) -> None:
@@ -945,7 +969,6 @@ def test_changes_lists_commit_subjects_since_the_base(tmp_path: Path) -> None:
     base = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=tmp_path, capture_output=True, text=True, check=True
     ).stdout.strip()
-    store.save_base_commit(base)
     subprocess.run(
         [
             "git",
@@ -965,7 +988,7 @@ def test_changes_lists_commit_subjects_since_the_base(tmp_path: Path) -> None:
     sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]))
 
     # When listing changes since the base
-    changes = sweep._changes(_job(cwd=str(tmp_path)))
+    changes = sweep._changes(_job(cwd=str(tmp_path), base_commit=base))
 
     # Then the second commit's subject is reported
     assert "second change" in changes
@@ -975,11 +998,10 @@ def test_changes_returns_empty_when_git_cannot_run(tmp_path: Path) -> None:
     """Verify a base commit recorded but an unrunnable git yields '' rather than raising."""
     # Given a recorded base commit but a cwd that does not exist
     store = store_at(tmp_path)
-    store.save_base_commit("deadbeef")
     sweep = Sweep(store, SessionMemoryConfig(), _FakeRunner([]))
 
     # When listing changes / Then it yields '' rather than raising
-    changes = sweep._changes(_job(cwd=str(tmp_path / "does-not-exist")))
+    changes = sweep._changes(_job(cwd=str(tmp_path / "does-not-exist"), base_commit="deadbeef"))
 
     assert changes == ""
 
@@ -1003,9 +1025,9 @@ def _target_at(root: Path, *, logs: Path | None = None) -> Target:
     )
 
 
-def _job(*, cwd: str, session_id: str = "") -> SweepJob:
+def _job(*, cwd: str, session_id: str = "", base_commit: str = "") -> SweepJob:
     """A minimal SweepJob for tests that only exercise command/log composition."""
-    return SweepJob(window=[], cwd=cwd, session_id=session_id)
+    return SweepJob(window=[], cwd=cwd, session_id=session_id, base_commit=base_commit)
 
 
 @pytest.fixture
@@ -3331,7 +3353,7 @@ def test_local_md_restore_that_raises_names_the_saved_copy(tmp_path: Path, monke
         msg = "disk full"
         raise OSError(msg)
 
-    monkeypatch.setattr(WriteGuard, "_write_atomic", staticmethod(failing_write))
+    monkeypatch.setattr(guard_mod, "write_atomic", failing_write)
 
     notes = sweep._run_job(SweepJob(window=[], cwd=str(tmp_path), session_id="sess-hung"))
 

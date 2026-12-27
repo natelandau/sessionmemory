@@ -386,7 +386,8 @@ is recorded as nothing at all. Then it does four jobs, in order:
    alternatives it rejected, stay in the commit that made them. A fact every session
    needs is still written as a page, and the learnings review recommends moving it into
    the project's `CLAUDE.md`. A fact already recorded is refined in place, never written
-   a second time.
+   a second time. The pass does not write a page again for a fact that someone removed
+   from `learnings/`.
 2. **Deferred work.** Concrete work that was decided and not done becomes one item in
    `backlog.md`, written through `sessionmemory new backlog`, with the context a later
    session needs as indented detail. The pass writes each item for a reader who knows the
@@ -487,6 +488,37 @@ value as its `ANTHROPIC_API_KEY`, ahead of all three. The pass also drops
 `CLAUDE_CODE_USE_FOUNDRY` switches, because `claude` ranks each of them above an API key.
 A signed-in Claude apps gateway outranks every credential and still wins. Your session
 itself never reads the variable.
+
+### When a sweep fails
+
+A sweep can fail because the API key is rejected, the account is at its spend limit, or
+the network is down. The session that ended is not affected, and the vault keeps what it
+already had. The plugin remembers the failure on this machine for 31 days, and does two
+things with it:
+
+- The next session in the project starts with a notice that names the failed session, the
+  reason, and how to record it by hand. Each failure is shown once, and again if a retry
+  uses tokens and fails. A `claude -p` run does not show the notice. A session with the
+  automatic sweep turned off neither shows the notice nor retries.
+- When a later session in the project ends, the pass tries the failed sweep again, at most
+  once an hour. This happens even if the later session is too short to sweep. One session
+  end retries at most three failed sweeps, and stops at the first one that fails again.
+  If you resumed the failed session in the last hour, the pass does not retry it yet.
+
+A sweep that used tokens before it failed is shown but not tried again, because you would
+pay for the same run twice. A sweep that ran out of time is one of these. To give the pass
+more time, increase `sweep.timeout`.
+
+The pass never changes to other credentials after a failure. To record a session without
+waiting, resume it in the folder that the notice names:
+
+```bash
+claude --resume SESSION_ID
+```
+
+Then run `/sessionmemory:sweep` in that session.
+
+A finished sweep by hand also removes the failure, so the session is not swept twice.
 
 ### Sweeping by hand
 
@@ -648,6 +680,7 @@ logs one of these reasons, exactly as the log prints it:
 A `sweep failed` line carries the exit code, the start of the result text, and the tail
 of stderr, which is what tells a missing `claude` binary from a timeout or a rejected key.
 It then names the files the run changed and the commit, as a `sweep finished` line does.
+[When a sweep fails](#when-a-sweep-fails) describes how the pass tries it again.
 The log rotates at 1 MB with two backups kept, so it holds weeks of ordinary use. Set
 `log.level` to `debug` to see the version handshake and each git call.
 

@@ -83,7 +83,14 @@ log does not count. A fact found only in a commit message is still
 unrecorded, since sessions rarely read old commit messages. The transcript
 is not evidence for gate 2: it shows the fact being discovered, and everything
 being discovered looks new. Do this for every candidate, not only the doubtful
-ones. For each candidate that survives and passes ALL THREE gates:
+ones.
+
+A session can be swept again after a person deleted a page it wrote. For each
+remaining candidate, run `git log --oneline -S"<distinctive term>" -- learnings/` in
+this project's folder. If it prints a commit and no page in `learnings/` holds the
+fact, someone removed it: drop the candidate.
+
+For each candidate that survives and passes ALL THREE gates:
 
 ```
 {{vault_cli}} new learning --title "<short, specific title>" \

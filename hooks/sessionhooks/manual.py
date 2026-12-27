@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sessionhooks import log, snapshot, transcript
+from sessionhooks.failed_sweeps import FailedSweeps
 from sessionhooks.guard import Target, WriteGuard
 from sessionhooks.sweep import Sweep, SweepJob, newest_messages
 
@@ -173,6 +174,7 @@ class ManualSweep:
             session_id=session_id,
             session_url=transcript.session_url(entries),
             started=transcript.session_start(entries),
+            base_commit=self.store.read_base_commit(),
         )
         sweep = Sweep(self.store, self.config, vault=self.vault, env=self.env)
         earlier = newest_messages(transcript.messages_before_last_compaction(entries))
@@ -219,6 +221,7 @@ class ManualSweep:
         notes = guard.validate_writes([], target, changes)
         notes.extend(guard.enforce_shapes(changes, target))
         self.state_path.unlink(missing_ok=True)
+        FailedSweeps(self.store.state_dir).clear(session_id)
         self.earlier_messages_path.unlink(missing_ok=True)
         suffix = f" (notes: {'; '.join(notes)})" if notes else ""
         _log.info("manual sweep checked: %s%s", changes.describe(), suffix)

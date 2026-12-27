@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import subprocess
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -50,6 +51,17 @@ GIT_VAR_PREFIX = "GIT_"
 def git_safe_env(env: Mapping[str, str]) -> dict[str, str]:
     """Copy `env` without the git vars so git resolves from `cwd`, not an ambient GIT_DIR."""
     return {k: v for k, v in env.items() if not k.startswith(GIT_VAR_PREFIX)}
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    """Replace `path` with `data` through a temp file in its directory, so a crash leaves one whole copy."""
+    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temp.write_bytes(data)
+        temp.replace(path)
+    except OSError:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def encode_project_key(path: Path) -> str:
@@ -141,13 +153,15 @@ class Store:
     # The project root's directory name, so a log line can name the project without
     # the vault CLI having answered. Empty when a store is built without resolution.
     name: str = ""
+    # The project's own checkout, which outlives the worktrees its sessions run in.
+    root: Path | None = None
 
     @classmethod
     def for_cwd(cls, *, cwd: Path, env: Mapping[str, str]) -> Store:
         """Resolve the store for `cwd`: project root -> key -> XDG state dir."""
         root = project_root(cwd=cwd, env=env)
         key = encode_project_key(root)
-        return cls(key=key, state_dir=state_dir_for(key, env=env), name=root.name)
+        return cls(key=key, state_dir=state_dir_for(key, env=env), name=root.name, root=root)
 
     @property
     def handoff_path(self) -> Path:
