@@ -245,7 +245,7 @@ For an AI agent's help, paste the output of: sessionmemory --prompt
 ```
 
 Sessions in the folder receive no memory and are not swept, but the project's pages stay
-in the vault.
+in the vault. The [`local`](#local) check does not read an excluded checkout.
 
 > **CAUTION:** `sessionmemory project remove` deletes the project for every machine that
 > shares the vault. If you use the project on another machine, leave it registered.

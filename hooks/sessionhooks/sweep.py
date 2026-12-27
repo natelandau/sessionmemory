@@ -35,7 +35,7 @@ from sessionhooks.locks import Lock, any_in_progress
 from sessionhooks.runner import LOG_TITLE_ENV, ClaudeRunner
 from sessionhooks.store import Store, git_safe_env
 from sessionhooks.sync import sync_vault
-from sessionhooks.vaultcli import ROOT_ENV, WORKER_CLI_TIMEOUT, VaultCLI
+from sessionhooks.vaultcli import ROOT_ENV, UNREGISTERED_REASON, WORKER_CLI_TIMEOUT, VaultCLI
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -87,6 +87,8 @@ class SweepJob:
     base_commit: str = ""
     # The session's commits when they are already known, as for a retry.
     changes: str | None = None
+    # Where the session started, which `cwd` no longer names once the session moves.
+    opening_folder: str = ""
 
 
 def _failure_text(result: RunResult) -> tuple[str, str]:
@@ -414,6 +416,7 @@ class Sweep:
             session_url=transcript.session_url(entries),
             started=transcript.session_start(entries),
             transcript_path=transcript_path,
+            opening_folder=transcript.opening_folder(entries),
         )
 
     def _gate(self, event: dict[str, Any]) -> SweepJob | None:
@@ -492,9 +495,17 @@ class Sweep:
         """
         if self.vault is None:
             return "no CLI: neither PATH nor the plugin shim"
-        lookup = self.vault.project_lookup(
-            cwd=Path(job.cwd), env=dict(self.env), timeout=WORKER_CLI_TIMEOUT
-        )
+        env = dict(self.env)
+        # The conversation belongs to the folder it was opened in, so a session that left an
+        # excluded folder stays excluded. An unanswered check stops the sweep too, since the
+        # folder can be an excluded one.
+        if job.opening_folder and job.opening_folder != job.cwd:
+            opened = self.vault.project_lookup(
+                cwd=Path(job.opening_folder), env=env, timeout=WORKER_CLI_TIMEOUT
+            )
+            if opened.paths is None and opened.reason != UNREGISTERED_REASON:
+                return opened.reason
+        lookup = self.vault.project_lookup(cwd=Path(job.cwd), env=env, timeout=WORKER_CLI_TIMEOUT)
         if lookup.paths is None:
             return lookup.reason
         target = Target.from_paths(lookup.paths)

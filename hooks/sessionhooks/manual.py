@@ -175,6 +175,7 @@ class ManualSweep:
             session_url=transcript.session_url(entries),
             started=transcript.session_start(entries),
             base_commit=self.store.read_base_commit(),
+            opening_folder=transcript.opening_folder(entries),
         )
         sweep = Sweep(self.store, self.config, vault=self.vault, env=self.env)
         earlier = newest_messages(transcript.messages_before_last_compaction(entries))

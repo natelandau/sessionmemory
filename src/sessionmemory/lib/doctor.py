@@ -281,6 +281,30 @@ def unlisted_remotes(vault: Path, _embedder: Embedder) -> list[Finding]:
     return findings
 
 
+def _excluding_entry(excluded: exclusions.Exclusions, root: Path) -> str | None:
+    """Return the exclude-list entry that covers a checkout, or None.
+
+    Asking git about every checkout is slow, and most lists are empty.
+    """
+    if not excluded.entries:
+        return None
+    return excluded.match(target=root, repo_root=gitinfo.git_context(root).repo_root)
+
+
+def _included_root(
+    project: registry.Project | None, excluded: exclusions.Exclusions
+) -> Path | None:
+    """Return the checkout whose local files doctor checks, or None when there is none.
+
+    An excluded checkout is left out, since the remedies copy its files into the vault or
+    link the vault's into it.
+    """
+    if project is None or not project.root_exists:
+        return None
+    root = Path(project.root)
+    return root if _excluding_entry(excluded=excluded, root=root) is None else None
+
+
 def excluded_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
     """Report projects whose folder the person excluded, and faults in the exclude list.
 
@@ -289,7 +313,6 @@ def excluded_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
     """
     excluded = exclusions.load()
     findings = [Finding(check="exclude", path="", message=problem) for problem in excluded.problems]
-    # Asking git about every checkout is the slow part, and most lists are empty.
     if not excluded.entries:
         return findings
     try:
@@ -300,8 +323,7 @@ def excluded_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
     for slug, project in sorted(projects.items()):
         if not project.root_exists:
             continue
-        root = Path(project.root)
-        entry = excluded.match(target=root, repo_root=gitinfo.git_context(root).repo_root)
+        entry = _excluding_entry(excluded=excluded, root=Path(project.root))
         if entry is None:
             continue
         findings.append(
@@ -749,17 +771,19 @@ def local_instructions(vault: Path, _embedder: Embedder) -> list[Finding]:
     copy that git does not ignore, plus a settings copy waiting on the person or one that
     cannot be copied. Also covers `entries.toml`: a file it cannot use, a listed path with
     no vault copy, and a vault copy no entry names. And `declined.toml`: a file it cannot
-    use, and at the registered root, a declined name the checkout has no copy of.
+    use, and at the registered root, a declined name the checkout has no copy of. An
+    excluded checkout is not checked.
     """
     try:
         projects = registry.load(vault)
     except registry.RegistryError:
         # dead_projects reports an unreadable registry.
         projects = {}
+    excluded = exclusions.load()
     findings = []
     for slug in paths.iter_project_slugs(vault):
         project = projects.get(slug)
-        root = Path(project.root) if project and project.root else None
+        root = _included_root(project=project, excluded=excluded)
         findings.extend(
             replace(finding, project=slug)
             for finding in _project_local_findings(vault, slug, root, projects)
@@ -893,10 +917,11 @@ def foreign_home_paths(vault: Path, _embedder: Embedder) -> list[Finding]:
     except registry.RegistryError:
         # dead_projects reports an unreadable registry.
         projects = {}
+    excluded = exclusions.load()
     findings = []
     for slug in paths.iter_project_slugs(vault):
         project = projects.get(slug)
-        root = Path(project.root) if project and project.root else None
+        root = _included_root(project=project, excluded=excluded)
         findings.extend(
             replace(finding, project=slug)
             for finding in _project_foreign_homes(vault, slug, root, projects)

@@ -235,7 +235,7 @@ def test_sessionstart_timeout_covers_the_local_link_budget(tmp_path: Path) -> No
         + store._GIT_TIMEOUT  # head_commit
         + vaultcli.VERSION_TIMEOUT  # the discover handshake
         + commit_calls * vaultcli.COMMIT_GIT_TIMEOUT
-        + 2 * vaultcli.RESOLVE_TIMEOUT  # resolve and register
+        + 3 * vaultcli.RESOLVE_TIMEOUT  # resolve, register, and the opening folder's lookup
         + vaultcli.TIMEOUT  # inject
         + vaultcli.LINK_TIMEOUT
         + sync_seconds

@@ -244,6 +244,20 @@ def test_excluded_projects_reports_a_registered_excluded_folder(tmp_path, write_
     assert "sessionmemory project remove ledger-cli" in findings[0].message
 
 
+def test_local_instructions_skips_an_excluded_checkout(tmp_path, write_exclude):
+    """Never advise copying an excluded folder's private settings into the vault."""
+    folder = tmp_path / "ledger-cli"
+    (folder / ".claude").mkdir(parents=True)
+    (folder / ".claude" / "settings.local.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "projects" / "ledger-cli").mkdir(parents=True)
+    _register_folder(tmp_path, folder)
+    assert doctor.local_instructions(tmp_path, StubEmbedder()) != []
+
+    write_exclude(str(folder))
+
+    assert doctor.local_instructions(tmp_path, StubEmbedder()) == []
+
+
 def test_excluded_projects_ignores_a_project_with_no_root_here(
     tmp_path, write_exclude, switch_machine
 ):

@@ -111,6 +111,8 @@ folder and everything below it.
   excluded path into the vault: the vault syncs to a remote.
 - `exclude_problems` names each entry that cannot be used. While there is one, no folder
   can be registered. Show the person the line and ask what the entry was meant to be.
+- A session opened in an excluded folder is never swept, even if it moves to another
+  folder. To record that work, the person opens a session in the other folder.
 - Excluding a registered folder deletes nothing. Its pages stay readable with commands run
   by hand, and only `project remove` deletes them.
 

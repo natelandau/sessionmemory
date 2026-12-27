@@ -99,6 +99,9 @@ def excluded_message(target: Path, entry: str) -> str:
 def _is_same_folder(first: Path, second: Path) -> bool:
     # Compares the folders rather than their names, since a case-insensitive file system
     # resolves two spellings of one folder to two different paths.
+    # The paths alone settle it for a folder that no longer exists.
+    if first.resolve() == second:
+        return True
     try:
         return first.samefile(second)
     except OSError:
@@ -108,6 +111,9 @@ def _is_same_folder(first: Path, second: Path) -> bool:
 def _parse(entry: object) -> Exclusion:
     if not isinstance(entry, str):
         msg = "is not a string"
+        raise InvalidEntryError(msg)
+    if "\0" in entry:
+        msg = "holds a null character"
         raise InvalidEntryError(msg)
     path = Path(entry)
     includes_subfolders = path.name == SUBFOLDERS_NAME

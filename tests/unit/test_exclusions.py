@@ -48,6 +48,13 @@ def test_match(folders, write_exclude, entry, target, repo_root, matches):
     assert found == (typed if matches else None)
 
 
+def test_match_covers_a_folder_deleted_since_the_session_ran(tmp_path, write_exclude):
+    """Match an entry whose folder is gone, so a sweep that runs later still skips it."""
+    gone = tmp_path / "worktree"
+    write_exclude(str(gone))
+    assert exclusions.load().match(target=gone, repo_root=None) == str(gone)
+
+
 def test_match_ignores_letter_case_where_the_file_system_does(tmp_path, write_exclude):
     """Match an entry typed in another letter case when both name one folder."""
     folder = tmp_path / "Private"
@@ -60,7 +67,8 @@ def test_match_ignores_letter_case_where_the_file_system_does(tmp_path, write_ex
 
 
 @pytest.mark.parametrize(
-    "entry", ["relative/path", "", "/a/*/b", "/a/b?", "/a/**/b", "**", "~no-such-user/x", 3]
+    "entry",
+    ["relative/path", "", "/a/*/b", "/a/b?", "/a/**/b", "**", "~no-such-user/x", "/a\0b", 3],
 )
 def test_an_invalid_entry_is_a_problem_and_valid_ones_apply(tmp_path, write_exclude, entry):
     """Report an entry that cannot be used without losing the ones that can."""

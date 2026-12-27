@@ -696,6 +696,24 @@ def test_an_excluded_registered_project_gets_no_memory_or_links(
     assert _vault_files(vault) == before
 
 
+def test_a_session_that_left_an_excluded_folder_gets_no_memory_or_links(tmp_path: Path) -> None:
+    """Verify a compaction in a subfolder keeps the exclusion of the folder it was opened in."""
+    # Given a registered folder outside git, excluded, with a local entry in the vault
+    proj = tmp_path / "proj"
+    (proj / "sub").mkdir(parents=True)
+    vault = _fake_vault(tmp_path, proj)
+    local = vault / "projects" / proj.name / "local"
+    local.mkdir(parents=True, exist_ok=True)
+    (local / "CLAUDE.local.md").write_text("CANARY-LOCAL", encoding="utf-8")
+    _write_exclude(tmp_path, str(proj))
+    # When the session moves to a subfolder and is compacted there
+    payload = {"cwd": str(proj / "sub"), "source": "compact"}
+    proc = _run("sessionstart", payload, _isolated_env(tmp_path, proj, vault=vault))
+    # Then it is told nothing and nothing is linked
+    assert (proc.returncode, proc.stdout.strip()) == (0, "")
+    assert not (proj / "CLAUDE.local.md").is_symlink()
+
+
 def test_an_excluded_folder_hides_the_failed_sweep_notice(tmp_path: Path) -> None:
     """Verify a failure is kept unannounced, so it shows if the folder is included again."""
     proj, vault = _local_repo(tmp_path)
@@ -764,6 +782,20 @@ def _build_memory_block(cfg: SessionMemoryConfig, *, cwd: Path) -> str | None:
     vault = sessionstart.VaultCLI.discover(env=os.environ, configured=cfg.vault_root)
     resolution = vault.resolve(cwd=cwd, env=os.environ) if vault else None
     return sessionstart._memory_block(cfg, cwd=cwd, vault=vault, resolution=resolution)
+
+
+def test_an_unresolved_folder_links_no_local_entries(tmp_path: Path, mocker) -> None:
+    """Verify nothing is linked while the CLI cannot say whether the folder is excluded."""
+    vault = mocker.create_autospec(sessionstart.VaultCLI, instance=True, command="sessionmemory")
+    sessionstart._memory_and_local_blocks(
+        SessionMemoryConfig(),
+        cwd=tmp_path,
+        vault=vault,
+        resolution=None,
+        clauses=[],
+        log=logging.getLogger("test"),
+    )
+    vault.sync_local.assert_not_called()
 
 
 def test_memory_block_none_when_inject_is_disabled(tmp_path: Path) -> None:

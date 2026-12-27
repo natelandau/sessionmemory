@@ -550,7 +550,7 @@ def test_project_lookup_and_run_share_one_spawn_helper(tmp_path: Path, mocker) -
     assert lookup == Lookup({"slug": "demo"})
     assert spawn.call_args_list == [
         mocker.call(
-            cli, ["project", "--cwd", str(tmp_path), "--json"], cwd=tmp_path, env={}, timeout=120
+            cli, ["project", "--cwd", str(tmp_path), "--json"], cwd=cli.root, env={}, timeout=120
         ),
         mocker.call(cli, ["inject"], cwd=tmp_path, env={}, timeout=7),
     ]
@@ -615,6 +615,19 @@ def test_project_lookup_reports_an_excluded_folder(tmp_path: Path, mocker) -> No
         return_value=_completed(0, '{"registered": true, "slug": "demo", "excluded": true}'),
     )
     assert _lookup(tmp_path) == Lookup(None, EXCLUDED_REASON)
+
+
+def test_project_lookup_answers_for_a_deleted_folder(tmp_path: Path) -> None:
+    """Verify a folder deleted since its session ran is still asked about."""
+    root = tmp_path / "vault"
+    root.mkdir()
+    cli = tmp_path / "sessionmemory"
+    cli.write_text("#!/bin/sh\necho '{\"excluded\": true}'\n", encoding="utf-8")
+    cli.chmod(0o755)
+    lookup = VaultCLI(root=root, cli=cli).project_lookup(
+        cwd=tmp_path / "deleted", env=dict(os.environ), timeout=30
+    )
+    assert lookup == Lookup(None, EXCLUDED_REASON)
 
 
 def test_project_lookup_reports_output_that_is_not_json(tmp_path: Path, mocker) -> None:

@@ -125,9 +125,9 @@ No vault is reachable, so this session has no memory and nothing it does will be
 
 The hook's timeout is 240 seconds, and it budgets its own worst case: resolving the
 project root 5s, reading the head commit 5s, one version handshake 5s, the vault commit
-45s, the vault sync 130s, one registration check 5s, one registration 5s,
-`sessionmemory local sync` 5s, and `sessionmemory inject` 25s, which is 230 seconds in
-all. The sync counts only when `vault.sync` is on. Injection reads no index and
+45s, the vault sync 130s, one registration check 5s, one exclude-list check 5s, one
+registration 5s, `sessionmemory local sync` 5s, and `sessionmemory inject` 25s, which is
+235 seconds in all. The sync counts only when `vault.sync` is on. Injection reads no index and
 loads no model, so a first session never waits on the embedding model download.
 
 #### Syncing local files
@@ -200,12 +200,13 @@ The hook writes one clause to the start's log line that counts each status, such
 entry name and path. When anything waits on you, the clause ends with its count, such as
 `local present 3, pending 2`. The other clauses are these:
 
-| Clause              | Meaning                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `local none`        | The vault holds nothing for the project                                                                                        |
-| `local refused`     | The command exited 1 and printed nothing, for example because the directory is not a registered project                        |
-| `local unavailable` | The command could not start, ran out of time, exited with a code other than 0 or 1, or printed no `entries` list               |
-| `local unreadable`  | The `CLAUDE.local.md` link was made, but the hook could not read the vault copy                                                |
+| Clause                              | Meaning                                                                                                          |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `local none`                        | The vault holds nothing for the project                                                                          |
+| `local refused`                     | The command exited 1 and printed nothing, for example because the directory is not a registered project          |
+| `local unavailable`                 | The command could not start, ran out of time, exited with a code other than 0 or 1, or printed no `entries` list |
+| `local skipped: project unresolved` | The hook could not learn whether the folder is on your [exclude list](#excluding-folders), so it linked nothing  |
+| `local unreadable`                  | The `CLAUDE.local.md` link was made, but the hook could not read the vault copy                                  |
 
 The hook links even when `inject.enabled` is false. Set `link = false` under `[local]` to
 stop it. That also stops the block that asks about waiting entries and settings. The
@@ -634,7 +635,8 @@ the vault can sync to a remote.
 
 A session in an excluded folder receives no memory, links no local files, and is not
 swept, by hand or automatically. The hook does not register the folder. A handoff that
-you wrote is still delivered, and both hooks still commit and sync the vault.
+you wrote is still delivered, and both hooks still commit and sync the vault. This holds
+for the whole session, also if it changes to a folder that is not excluded.
 
 If the list has an entry that cannot be used, or the file cannot be read, no folder is
 registered until you correct it. A session in an unregistered folder receives the reason.

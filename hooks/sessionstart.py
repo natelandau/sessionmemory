@@ -62,7 +62,8 @@ The hook's timeout budgets its worst case: `Store.for_cwd` 5s, `head_commit` 5s,
 `VaultCLI.discover` handshake 5s, the vault commit 45s (nine git calls at 5s),
 the vault sync 130s (sixteen local git calls at 5s, a rebase at 20s, a fetch and a push
 at 15s each), `VaultCLI.resolve` 5s, `VaultCLI.register` 5s, `VaultCLI.inject` 25s,
-`VaultCLI.sync_local` 5s, 230s in all; the timeout is 240 to stay ahead of that sum.
+`VaultCLI.sync_local` 5s, `_opened_in_excluded_folder` 5s, 235s in all; the timeout is
+240 to stay ahead of that sum.
 Raising any of those numbers means raising it.
 
 Every decision the hook makes is one line in the shared hooks log, and a crash is
@@ -97,10 +98,11 @@ from sessionhooks.locks import any_in_progress  # noqa: E402
 from sessionhooks.store import head_commit  # noqa: E402
 from sessionhooks.sync import sync_vault  # noqa: E402
 from sessionhooks.transcript import ENTRYPOINT_ENV, HEADLESS_ENTRYPOINT  # noqa: E402
-from sessionhooks.vaultcli import VaultCLI  # noqa: E402
+from sessionhooks.vaultcli import EXCLUDED_REASON, RESOLVE_TIMEOUT, VaultCLI  # noqa: E402
 
 if TYPE_CHECKING:
     import logging
+    from collections.abc import Mapping
 
     from sessionhooks.config import SessionMemoryConfig
     from sessionhooks.store import Store
@@ -446,6 +448,21 @@ def _commit_and_sync(
     return synced.notice
 
 
+def _opened_in_excluded_folder(
+    vault: VaultCLI | None, *, cwd: Path, env: Mapping[str, str]
+) -> bool:
+    """Whether the session was opened in an excluded folder and has since moved to `cwd`.
+
+    A compaction starts the hook again in whatever folder the session has reached, and
+    `CLAUDE_PROJECT_DIR` still names the one it was opened in.
+    """
+    opened = env.get("CLAUDE_PROJECT_DIR")
+    if vault is None or not opened or Path(opened) == cwd:
+        return False
+    lookup = vault.project_lookup(cwd=Path(opened), env=env, timeout=RESOLVE_TIMEOUT)
+    return lookup.reason == EXCLUDED_REASON
+
+
 def _memory_and_local_blocks(
     cfg: SessionMemoryConfig,
     *,
@@ -457,6 +474,10 @@ def _memory_and_local_blocks(
 ) -> list[str]:
     """The project's memory, then its local entries, so one registered here can link."""
     memory = _memory_block(cfg, cwd=cwd, vault=vault, resolution=resolution, notes=clauses)
+    if vault is not None and resolution is None:
+        # The folder can be an excluded one, whose checkout must receive no links.
+        clauses.append("local skipped: project unresolved")
+        return [memory] if memory else []
     local = _local_block(vault, cfg, cwd=cwd, clauses=clauses, log=log)
     return [memory, *local] if memory else local
 
@@ -489,7 +510,9 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
 
     blocks: list[str] = []
     resolution = vault.resolve(cwd=cwd, env=os.environ) if vault is not None else None
-    excluded = resolution is not None and resolution.get("excluded") is True
+    excluded = (
+        resolution is not None and resolution.get("excluded") is True
+    ) or _opened_in_excluded_folder(vault, cwd=cwd, env=os.environ)
 
     # Handoff first (freshest, most task-specific) and independent of inject config,
     # since the user explicitly created it. Read now, delete only after a clean emit.
