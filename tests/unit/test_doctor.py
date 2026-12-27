@@ -148,7 +148,7 @@ def test_dead_projects_reports_a_registered_root_that_is_gone(tmp_path):
 
     findings = doctor.dead_projects(tmp_path, StubEmbedder())
 
-    assert [f.path for f in findings] == ["gone"]
+    assert [(f.project, f.path) for f in findings] == [("gone", "")]
 
 
 def test_dead_projects_ignores_a_project_with_no_root_here(tmp_path, switch_machine):
@@ -206,7 +206,7 @@ def test_unlisted_remotes_reports_a_remote_the_registry_lacks(tmp_path):
 
     findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
 
-    assert [(f.check, f.path) for f in findings] == [("project", "ledger-cli")]
+    assert [(f.check, f.project, f.path) for f in findings] == [("project", "ledger-cli", "")]
     assert "github.com/example/ledger-cli" in findings[0].message
 
 
@@ -301,7 +301,7 @@ def test_unlisted_remotes_reports_a_remote_another_project_owns(tmp_path):
 
     findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
 
-    assert [f.path for f in findings] == ["ledger-cli"]
+    assert [f.project for f in findings] == ["ledger-cli"]
     assert "'other'" in findings[0].message
 
 
@@ -321,7 +321,7 @@ def test_unlisted_remotes_reports_a_checkout_that_shares_no_listed_remote(tmp_pa
 
     findings = doctor.unlisted_remotes(tmp_path, StubEmbedder())
 
-    assert [f.path for f in findings] == ["ledger-cli"]
+    assert [f.project for f in findings] == ["ledger-cli"]
     assert "github.com/example/ledger-cli" in findings[0].message
     assert "gitea.lan/example/ledger-cli" in findings[0].message
 
@@ -1522,7 +1522,7 @@ def test_short_path_is_relative_to_the_project_folder_in_the_vault_only(tmp_path
 
     assert short("filename", str(page), "alpha") == "learnings/Bad.md"
     assert short("local", str(checkout), "alpha") == str(checkout)
-    assert short("project", "gone", "gone") == ""
+    assert short("project", "", "gone") == ""
     assert short("registry", "", "") == ""
     assert short("doctor", str(vault), "") == str(vault)
 

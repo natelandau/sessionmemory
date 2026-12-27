@@ -66,8 +66,7 @@ class Finding:
 
     Attributes:
         check (CheckName): The check that found it.
-        path (str): The file or folder concerned, the slug for the `project` check, or
-            empty when nothing on disk is named.
+        path (str): The file or folder concerned, or empty when the finding names none.
         message (str): What is wrong, and the fix when there is one.
         project (str): The slug of the project it concerns, or empty for the vault itself.
     """
@@ -201,7 +200,7 @@ def dead_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
     dead = [
         Finding(
             check="project",
-            path=slug,
+            path="",
             message=_dead_root_message(project.root),
             project=slug,
         )
@@ -211,7 +210,7 @@ def dead_projects(vault: Path, _embedder: Embedder) -> list[Finding]:
     stray = [
         Finding(
             check="project",
-            path=slug,
+            path="",
             message=f"this machine records root {root} for a project the registry does not hold",
             project=slug,
         )
@@ -276,8 +275,7 @@ def unlisted_remotes(vault: Path, _embedder: Embedder) -> list[Finding]:
             for owned in unlisted.owned_elsewhere
         )
         findings.extend(
-            Finding(check="project", path=slug, message=message, project=slug)
-            for message in messages
+            Finding(check="project", path="", message=message, project=slug) for message in messages
         )
     return findings
 
@@ -964,7 +962,7 @@ def short_path(vault: Path, finding: Finding) -> str:
 
     A path in the project's vault folder is made relative to that folder. A checkout path
     stays whole, since a project can have several checkouts and a relative one would read
-    as a vault path. The `project` check names a slug, not a path, so it shows none.
+    as a vault path.
 
     Args:
         vault: The vault the finding came from.
@@ -973,8 +971,6 @@ def short_path(vault: Path, finding: Finding) -> str:
     Returns:
         The path to show, or empty when there is none.
     """
-    if finding.check == "project":
-        return ""
     if not (finding.project and finding.path):
         return finding.path
     path = Path(finding.path)
