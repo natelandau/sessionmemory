@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sessionhooks import daemon, log, snapshot, transcript
+from sessionhooks import daemon, excluded_sessions, log, snapshot, transcript
 from sessionhooks.config import SWEEP_ENABLED_ENV, SessionMemoryConfig, sweeps_off
 from sessionhooks.failed_sweeps import FailedSweep, FailedSweeps, existing_folder
 from sessionhooks.guard import Target, WriteGuard
@@ -35,7 +35,13 @@ from sessionhooks.locks import Lock, any_in_progress
 from sessionhooks.runner import LOG_TITLE_ENV, ClaudeRunner
 from sessionhooks.store import Store, git_safe_env
 from sessionhooks.sync import sync_vault
-from sessionhooks.vaultcli import ROOT_ENV, UNREGISTERED_REASON, WORKER_CLI_TIMEOUT, VaultCLI
+from sessionhooks.vaultcli import (
+    EXCLUDED_REASON,
+    ROOT_ENV,
+    UNREGISTERED_REASON,
+    WORKER_CLI_TIMEOUT,
+    VaultCLI,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -496,6 +502,14 @@ class Sweep:
         if self.vault is None:
             return "no CLI: neither PATH nor the plugin shim"
         env = dict(self.env)
+        # The record speaks only for a folder that is gone. The list decides for any other,
+        # so an entry the person deletes stops counting at once.
+        if (
+            job.opening_folder
+            and not Path(job.opening_folder).is_dir()
+            and excluded_sessions.is_recorded(job.session_id, env=env)
+        ):
+            return EXCLUDED_REASON
         # The conversation belongs to the folder it was opened in, so a session that left an
         # excluded folder stays excluded. An unanswered check stops the sweep too, since the
         # folder can be an excluded one.

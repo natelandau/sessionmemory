@@ -227,7 +227,8 @@ def unlisted_remotes(vault: Path, _embedder: Embedder) -> list[Finding]:
     Running a project command in such a checkout adds a remote no other project lists, so
     this covers the checkouts no command has visited since the remote was added. A remote
     another project lists is never added, and the person decides which project keeps it.
-    An excluded checkout is skipped, since no command adds its remotes.
+    An excluded checkout is skipped, since no command adds its remotes. While the exclude
+    list has a fault no command adds any, so only the remotes a person must settle are named.
     """
     try:
         projects = registry.load(vault)
@@ -255,7 +256,7 @@ def unlisted_remotes(vault: Path, _embedder: Embedder) -> list[Finding]:
                     f"{shlex.quote(project.root)}"
                 )
             ]
-            if unlisted.addable
+            if unlisted.addable and not excluded.problems
             else []
         )
         if unlisted.unconfirmed:

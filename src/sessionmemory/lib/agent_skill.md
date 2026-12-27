@@ -105,12 +105,16 @@ repository when it is a repository's main checkout. A path ending in `/**` cover
 folder and everything below it.
 
 - `sessionmemory project --json --cwd <dir>` reports `excluded`, and `project register`
-  refuses an excluded folder. Tell the person which entry matched and stop. Never edit the
-  list, or register a parent or another copy of the folder, to get past it.
+  refuses an excluded folder, naming the entry that matched. For a registered folder the
+  `exclude` finding in `sessionmemory doctor` names it too. Tell the person which entry
+  matched and stop. Never edit the list, or register a parent or another copy of the
+  folder, to get past it.
 - Edit the list only when the person asks to exclude or include a folder. Never write an
   excluded path into the vault: the vault syncs to a remote.
 - `exclude_problems` names each entry that cannot be used. While there is one, no folder
   can be registered. Show the person the line and ask what the entry was meant to be.
+- No command adds a remote or records a root for an excluded folder, nor for any folder
+  while `exclude_problems` names an entry.
 - A session opened in an excluded folder is never swept, even if it moves to another
   folder. To record that work, the person opens a session in the other folder.
 - Excluding a registered folder deletes nothing. Its pages stay readable with commands run
@@ -122,8 +126,9 @@ folder and everything below it.
   project and records this machine's root.
 - A registered repository that gains a remote needs nothing. The next command run in it
   adds the remote to `registry.toml`, unless another project lists that remote, or the
-  project lists remotes and the checkout shares none of them. Edit a project's `remotes`
-  by hand only to resolve one of those two `doctor` findings, after the person decides.
+  project lists remotes and the checkout shares none of them, or the
+  [exclude list](#excluded-folders) prevents it. Edit a project's `remotes` by hand only to
+  resolve one of the first two, which `doctor` reports, after the person decides.
 - A directory `sessionmemory project --json --cwd <dir>` reports unregistered, including
   a git repository with no remote, which the plugin never registers: read
   `registry.toml` before registering. If a slug matches the directory's name or its

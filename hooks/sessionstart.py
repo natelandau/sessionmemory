@@ -87,7 +87,7 @@ HOOKS_ROOT = Path(__file__).resolve().parent
 if str(HOOKS_ROOT) not in sys.path:  # pragma: no cover - conftest.py always adds it first
     sys.path.insert(0, str(HOOKS_ROOT))
 
-from sessionhooks import log, shape  # noqa: E402
+from sessionhooks import excluded_sessions, log, shape  # noqa: E402
 from sessionhooks.config import sweeps_off  # noqa: E402
 from sessionhooks.failed_sweeps import FailedSweeps  # noqa: E402
 from sessionhooks.failed_sweeps import notice as failed_sweep_notice  # noqa: E402
@@ -546,6 +546,7 @@ def _run(  # pragma: no cover - runs only as a subprocess, where coverage cannot
 
     if excluded:
         clauses.append("excluded")
+        excluded_sessions.record(str(payload.get("session_id") or ""), env=os.environ)
     else:
         blocks.extend(
             _memory_and_local_blocks(

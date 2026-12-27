@@ -232,6 +232,9 @@ copy by pasting the command's real output.
   session in the project's state directory. The worker adds and retries them, a finished
   sweep of either kind clears them, and SessionStart shows each one once, and again if a
   retry uses tokens and fails. A record holds the transcript's path, never its text.
+- `hooks/sessionhooks/excluded_sessions.py` records each session SessionStart found
+  excluded, by session id alone. The sweep reads a record only when the folder the session
+  was opened in is gone; otherwise it asks the CLI.
 - Sweep backstops (containment, secret scrub, shape checks, protection of every file
   under `local/`) live on `WriteGuard` in `hooks/sessionhooks/guard.py`. The secret scrub
   skips `local/`, since the local guard restores those files byte for byte.

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, ClassVar
 import pytest
 import sessionend  # ty: ignore[unresolved-import]
 import sessionstart  # ty: ignore[unresolved-import]
+from sessionhooks import excluded_sessions  # ty: ignore[unresolved-import]
 from sessionhooks.config import SessionMemoryConfig  # ty: ignore[unresolved-import]
 from sessionhooks.failed_sweeps import FailedSweeps  # ty: ignore[unresolved-import]
 from sessionhooks.locks import Lock  # ty: ignore[unresolved-import]
@@ -712,6 +713,18 @@ def test_a_session_that_left_an_excluded_folder_gets_no_memory_or_links(tmp_path
     # Then it is told nothing and nothing is linked
     assert (proc.returncode, proc.stdout.strip()) == (0, "")
     assert not (proj / "CLAUDE.local.md").is_symlink()
+
+
+@pytest.mark.parametrize("exclude", [True, False])
+def test_session_start_remembers_only_an_excluded_session(tmp_path: Path, exclude: bool) -> None:
+    """Verify the sweep can tell a session was excluded after its folder is deleted."""
+    proj, vault = _local_repo(tmp_path)
+    if exclude:
+        _write_exclude(tmp_path, str(proj))
+    env = _isolated_env(tmp_path, proj, vault=vault)
+    payload = {"cwd": str(proj), "source": "startup", "session_id": "session-1"}
+    assert _run("sessionstart", payload, env).returncode == 0
+    assert excluded_sessions.is_recorded("session-1", env=env) is exclude
 
 
 def test_an_excluded_folder_hides_the_failed_sweep_notice(tmp_path: Path) -> None:

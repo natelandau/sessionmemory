@@ -709,6 +709,8 @@ logs one of these reasons, exactly as the log prints it:
 - `sweep skipped: project could not start: <error>`
 - `sweep skipped: project exited <code>: <stderr>`
 - `sweep skipped: project not registered`
+- `sweep skipped: folder excluded by [projects] exclude in ~/.claude/sessionmemory.toml`,
+  where the folder that the session was opened in decides, not the one it ended in
 - `sweep skipped: project printed no JSON`
 - `sweep skipped: project payload lacked <key>`
 - `sweep skipped: lock unavailable: <error>`

@@ -216,13 +216,14 @@ def _register_folder(vault, folder: Path) -> None:
     )
 
 
-def test_unlisted_remotes_skips_an_excluded_checkout(tmp_path, write_exclude):
+@pytest.mark.parametrize("entry", ["{checkout}", "relative"], ids=["excluded", "faulty list"])
+def test_unlisted_remotes_skips_remotes_no_command_adds(tmp_path, write_exclude, entry):
     """Say nothing about remotes no command will add, or the finding could never clear."""
     checkout = _checkout_with_origin(
         tmp_path, "ledger-cli", "https://github.com/example/ledger-cli.git"
     )
     _register_folder(tmp_path, checkout)
-    write_exclude(str(checkout))
+    write_exclude(entry.format(checkout=checkout))
 
     assert doctor.unlisted_remotes(tmp_path, StubEmbedder()) == []
 

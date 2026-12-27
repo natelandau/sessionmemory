@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from sessionhooks import excluded_sessions  # ty: ignore[unresolved-import]
 from sessionhooks import guard as guard_mod  # ty: ignore[unresolved-import]
 from sessionhooks import locks as locks_mod  # ty: ignore[unresolved-import]
 from sessionhooks import sweep as sweep_mod  # ty: ignore[unresolved-import]
@@ -1541,6 +1542,27 @@ def test_a_session_that_left_an_excluded_folder_is_not_swept(tmp_path: Path) -> 
 
     # When preparing / Then nothing is written into the project it ended in
     assert sweep._prepare(job) == EXCLUDED_REASON
+
+
+@pytest.mark.parametrize(
+    ("folder_exists", "expected"), [(False, EXCLUDED_REASON), (True, None)], ids=["gone", "present"]
+)
+def test_an_excluded_session_is_remembered_once_its_folder_is_gone(
+    tmp_path: Path, folder_exists: bool, expected: str | None
+) -> None:
+    """Verify a deleted worktree stays excluded, and a folder still there follows today's list."""
+    # Given a session recorded as excluded, whose folder the CLI no longer matches
+    env = {"XDG_STATE_HOME": str(tmp_path / "state")}
+    opened = tmp_path / "worktree"
+    if folder_exists:
+        opened.mkdir()
+    excluded_sessions.record("moved-1", env=env)
+    vault = _FakeVault(_target_at(tmp_path / "vault"))
+    sweep = Sweep(store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]), vault, env=env)
+    job = SweepJob(window=[], cwd=str(tmp_path), session_id="moved-1", opening_folder=str(opened))
+    # When preparing / Then only the folder that is gone relies on the record
+    prepared = sweep._prepare(job)
+    assert (prepared if isinstance(prepared, str) else None) == expected
 
 
 def test_prepare_names_the_first_missing_key_when_the_paths_are_incomplete(tmp_path: Path) -> None:
