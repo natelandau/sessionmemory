@@ -1,12 +1,12 @@
 [project]
     authors = [{ name = "Nathaniel Landau", email = "github@natelandau.com" }]
     dependencies = [
-        "fastembed>=0.9.1",
+        "fastembed>=0.10.0",
         "nclutils>=4.0.0",
-        "pyyaml>=6.0.4",
+        "pyyaml>=6.0.5",
         "sqlite-vec>=0.1.9",
         "tomli-w>=1.2.0",
-        "typer>=0.29.3",
+        "typer>=0.30.1",
     ]
     description = "Durable memory for coding agents, one folder of searchable pages per project."
     name = "sessionmemory"
@@ -19,22 +19,22 @@
 
 [dependency-groups]
     dev = [
-        "commitizen>=4.20.1",
-        "coverage>=7.18.0",
-        "duty>=1.10.1",
+        "commitizen>=4.21.2",
+        "coverage>=7.18.1",
+        "duty>=1.11.0",
         "gate-cache>=0.13.0",
-        "prek>=0.6.0",
+        "prek>=0.6.2",
         "pytest-clarity>=1.0.1",
         "pytest-cov>=7.1.0",
         "pytest-devtools>=1.3.0",
         "pytest-mock>=3.17.0",
-        "pytest-xdist>=3.8.0",
+        "pytest-xdist>=3.9.0",
         "pytest>=9.2.0",
         "rich>=15.0.0",
-        "ruff>=0.17.6",
-        "shellcheck-py>=0.11.0.1",
-        "ty>=1.1.0",
-        "types-pyyaml>=6.0.12.20261122",
+        "ruff>=0.17.8",
+        "shellcheck-py>=0.12.0.1",
+        "ty>=1.5.0",
+        "types-pyyaml>=6.0.12.20261226",
         "typos>=1.53.0",
         "yamllint>=1.38.0",
 ]
