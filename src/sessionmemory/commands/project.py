@@ -21,8 +21,8 @@ from sessionmemory.commands._common import (
     resolve_or_exit,
     target_dir,
 )
+from sessionmemory.lib import exclusions, projectremoval, registration, registry
 from sessionmemory.lib import paths as paths_lib
-from sessionmemory.lib import projectremoval, registration, registry
 from sessionmemory.lib.config import today
 
 if TYPE_CHECKING:
@@ -94,6 +94,8 @@ def _report(
                 "project_dir": project_paths.get("project_dir"),
                 "paths": project_paths,
                 "remotes": list(result.remotes),
+                "excluded": result.excluded_by is not None,
+                "exclude_problems": list(result.exclude_problems),
                 **({"connected": connected} if connected is not None else {}),
             }
         )
@@ -103,6 +105,8 @@ def _report(
         # about can sit below the root the registry records, which is the one shown.
         root = result.project.root if result.project else target
         pp.success(headline, details=[f"root: {root}"])
+    elif result.excluded_by is not None:
+        pp.error(exclusions.excluded_message(target=target, entry=result.excluded_by))
     else:
         pp.error(
             f"{target} is not a registered project",

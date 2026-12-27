@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-import tomli_w
 
 from sessionmemory.lib import config, exclusions
 
@@ -16,10 +15,6 @@ if TYPE_CHECKING:
 def _write_config(text: str) -> None:
     config.CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     config.CONFIG_FILE.write_text(text, encoding="utf-8")
-
-
-def _write_exclude(entries: list[object]) -> None:
-    _write_config(tomli_w.dumps({"projects": {"exclude": entries}}))
 
 
 @pytest.fixture
@@ -48,33 +43,33 @@ def folders(tmp_path, monkeypatch) -> Path:
         ("{tmp}/missing", "repo", "repo", False),
     ],
 )
-def test_match(folders, entry, target, repo_root, matches):
+def test_match(folders, write_exclude, entry, target, repo_root, matches):
     """Match an exact folder, a whole repository, or a tree, and nothing beside them."""
     typed = entry.replace("{tmp}", str(folders))
-    _write_exclude([typed])
+    write_exclude(typed)
     loaded = exclusions.load()
     assert loaded.problems == ()
     found = loaded.match(folders / target, folders / repo_root if repo_root else None)
     assert found == (typed if matches else None)
 
 
-def test_match_ignores_letter_case_where_the_file_system_does(tmp_path):
+def test_match_ignores_letter_case_where_the_file_system_does(tmp_path, write_exclude):
     """Match an entry typed in another letter case when both name one folder."""
     folder = tmp_path / "Private"
     folder.mkdir()
     typed = tmp_path / "private"
     if not typed.exists():
         pytest.skip("this file system separates names by letter case")
-    _write_exclude([str(typed)])
+    write_exclude(str(typed))
     assert exclusions.load().match(folder, None) == str(typed)
 
 
 @pytest.mark.parametrize(
     "entry", ["relative/path", "", "/a/*/b", "/a/b?", "/a/**/b", "~no-such-user/x", 3]
 )
-def test_an_invalid_entry_is_a_problem_and_valid_ones_apply(tmp_path, entry):
+def test_an_invalid_entry_is_a_problem_and_valid_ones_apply(tmp_path, write_exclude, entry):
     """Report an entry that cannot be used without losing the ones that can."""
-    _write_exclude([entry, str(tmp_path)])
+    write_exclude(entry, str(tmp_path))
     loaded = exclusions.load()
     assert len(loaded.problems) == 1
     assert repr(entry) in loaded.problems[0]

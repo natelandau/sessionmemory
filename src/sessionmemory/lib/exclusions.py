@@ -34,9 +34,16 @@ class Exclusion:
     includes_subfolders: bool
 
     def covers(self, folder: Path) -> bool:
-        """Report whether this entry names `folder`, or a parent of it when it covers a tree."""
+        """Report whether this entry names `folder`, or a parent of it when it covers a tree.
+
+        Args:
+            folder (Path): A resolved folder.
+
+        Returns:
+            bool: True when a session in `folder` is excluded by this entry.
+        """
         candidates = (folder, *folder.parents) if self.includes_subfolders else (folder,)
-        return any(_is_same_folder(self.path, candidate) for candidate in candidates)
+        return any(_is_same_folder(first=self.path, second=candidate) for candidate in candidates)
 
 
 @dataclass(frozen=True)
@@ -62,6 +69,19 @@ class Exclusions:
             if any(exclusion.covers(folder) for folder in folders):
                 return exclusion.entry
         return None
+
+
+def excluded_message(target: Path, entry: str) -> str:
+    """Say which entry excludes a folder, so the person knows what to change.
+
+    Args:
+        target (Path): The excluded folder.
+        entry (str): The matching entry as typed.
+
+    Returns:
+        str: One line naming the folder, the entry, and the file that holds it.
+    """
+    return f"{target} is excluded by {entry!r} in {EXCLUDE_KEY} of {config.CONFIG_FILE}"
 
 
 def _is_same_folder(first: Path, second: Path) -> bool:

@@ -196,3 +196,6 @@ nothing else:
 "$CLI" project register --cwd .
 "$CLI" path --cwd . --json        # every path, once registered
 ```
+
+If it refuses because the folder is excluded, the person chose to keep it out of the
+vault. Tell them which entry matched and stop. Never edit the exclude list to get past it.

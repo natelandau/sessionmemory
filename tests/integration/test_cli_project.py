@@ -549,6 +549,8 @@ def test_project_json_keeps_the_payload_the_hook_reads(vault, repo):
         "project_dir",
         "paths",
         "remotes",
+        "excluded",
+        "exclude_problems",
     }
     assert payload["slug"] == "demo"
     assert payload["registered"] is True
@@ -1152,3 +1154,40 @@ def test_project_remove_reports_a_failed_delete(vault, repo, outside, monkeypatc
     assert result.exit_code == 1
     assert result.exception is None or isinstance(result.exception, SystemExit)
     assert str(paths_lib.project_dir(vault, slug)) in result.stderr
+
+
+def test_an_excluded_folder_is_reported_and_never_registered(
+    vault, repo, on_terminal, write_exclude
+):
+    """Verify no command registers an excluded folder or offers to."""
+    write_exclude(str(repo))
+
+    shown = runner.invoke(app, ["project", "--cwd", str(repo), "--json"])
+    refused = runner.invoke(app, ["project", "register", "--cwd", str(repo)])
+    needs_project = runner.invoke(app, ["path", "project", "--cwd", str(repo)])
+
+    payload = json.loads(shown.stdout)
+    assert (payload["excluded"], payload["registered"]) == (True, False)
+    assert payload["exclude_problems"] == []
+    assert refused.exit_code == 1
+    assert needs_project.exit_code == 1
+    assert "project register" not in needs_project.output
+
+    asked = on_terminal({})
+    assert runner.invoke(app, ["project", "--cwd", str(repo)]).exit_code == 1
+    assert asked == []
+    assert registry.load(vault) == {}
+
+
+def test_a_registered_excluded_folder_still_answers_by_hand(vault, repo, write_exclude):
+    """Verify a person can read an excluded project's pages before removing it."""
+    runner.invoke(app, ["project", "register", "--cwd", str(repo)])
+    write_exclude(str(repo))
+
+    shown = runner.invoke(app, ["project", "--cwd", str(repo), "--json"])
+    searched = runner.invoke(app, ["search", "anything", "--cwd", str(repo)])
+
+    assert shown.exit_code == 0
+    payload = json.loads(shown.stdout)
+    assert (payload["slug"], payload["excluded"]) == ("demo", True)
+    assert searched.exit_code == 0

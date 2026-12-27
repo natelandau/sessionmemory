@@ -379,6 +379,26 @@ def test_a_registry_write_failure_does_not_fail_resolve(tmp_path, monkeypatch):
     assert "read-only file system" in result.remotes_not_saved
 
 
+def test_an_excluded_checkout_writes_nothing(tmp_path, monkeypatch, switch_machine, write_exclude):
+    """Name the project of an excluded checkout without recording its root or remotes."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    _register(vault, root="/other-machine/ledger-cli")
+    switch_machine()
+    checkout = tmp_path / "ledger-cli"
+    checkout.mkdir()
+    listed = "github.com/example/ledger-cli"
+    _fake_git(monkeypatch, checkout, (listed, "github.com/example/private-mirror"))
+    write_exclude(str(checkout))
+
+    result = resolve(vault, checkout)
+
+    assert result.slug == "ledger-cli"
+    assert result.excluded_by == str(checkout)
+    assert load(vault)["ledger-cli"].remotes == (listed,)
+    assert roots.load(vault) == {}
+
+
 class _FakeContext:
     """A stand-in for GitContext with controllable values."""
 

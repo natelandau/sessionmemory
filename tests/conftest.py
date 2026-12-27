@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 
 import pytest
+import tomli_w
 from nclutils import ask
 
 from sessionmemory.commands import _common
@@ -34,6 +35,18 @@ def _isolated_config_file(tmp_path, monkeypatch) -> None:
     unset, so a test of the unset case would otherwise read the developer's real file.
     """
     monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "config" / "sessionmemory.toml")
+
+
+@pytest.fixture
+def write_exclude():
+    """Return a function that writes the `[projects] exclude` list to the CLI's config file."""
+
+    def write(*entries: object) -> None:
+        config.CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        text = tomli_w.dumps({"projects": {"exclude": list(entries)}})
+        config.CONFIG_FILE.write_text(text, encoding="utf-8")
+
+    return write
 
 
 @pytest.fixture

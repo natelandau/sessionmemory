@@ -93,8 +93,26 @@ one table per vault path, mapping slug to checkout root.
   has entries linked into the vault, list them for the person, who replaces each link
   with a real file. If it refuses
   a folder it cannot delete, report the path. If it warns that the checkout still exists,
-  tell the person a session opened there registers it again.
+  tell the person a session opened there registers it again, unless they add the folder
+  to the exclude list first.
 - A slug is permanent once pages carry it. Renaming one is manual work.
+
+### Excluded folders
+
+`[projects] exclude` in `~/.claude/sessionmemory.toml` lists folders the person keeps out
+of the vault, on this machine only. A plain path covers that folder, or the whole
+repository when it is a repository's main checkout. A path ending in `/**` covers the
+folder and everything below it.
+
+- `sessionmemory project --json --cwd <dir>` reports `excluded`, and `project register`
+  refuses an excluded folder. Tell the person which entry matched and stop. Never edit the
+  list, or register a parent or another copy of the folder, to get past it.
+- Edit the list only when the person asks to exclude or include a folder. Never write an
+  excluded path into the vault: the vault syncs to a remote.
+- `exclude_problems` names each entry that cannot be used. While there is one, no folder
+  can be registered. Show the person the line and ask what the entry was meant to be.
+- Excluding a registered folder deletes nothing. Its pages stay readable with commands run
+  by hand, and only `project remove` deletes them.
 
 ### Setting up a project on another machine
 
