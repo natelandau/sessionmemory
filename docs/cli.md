@@ -229,7 +229,8 @@ that cannot be used.
 `project`, like every command that works with the current project, adds the checkout's
 git remotes that the project's registry entry does not list. It never removes a remote,
 and it never adds a remote that another project lists or a remote of an excluded folder.
-While the exclude list has an entry that cannot be used, it adds no remotes.
+While the exclude list has an entry that cannot be used, it adds no remotes and records no
+checkout path.
 If the entry lists remotes and the checkout shares none of them, it adds nothing, and
 `sessionmemory doctor` reports the checkout. If the registry cannot be written, the command still runs and prints a warning,
 and the next command tries again.

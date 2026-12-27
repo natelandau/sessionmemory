@@ -57,7 +57,8 @@ The vault syncs between machines, and a checkout can be at a different path on e
 one. For this reason the vault does not keep checkout paths. Each machine keeps its own
 in `~/.local/state/sessionmemory/roots.toml`, or under `$XDG_STATE_HOME` when that
 variable is set. A git repository with a remote finds its project on any machine, and
-the first command run in it records the checkout's path. A folder with no remote joins
+the first command run in it records the checkout's path, unless the folder is
+[excluded](plugin.md#excluding-folders). A folder with no remote joins
 its project on another machine through `sessionmemory project register --slug`.
 
 A project's remotes in the registry grow with its checkouts. If a checkout has a remote

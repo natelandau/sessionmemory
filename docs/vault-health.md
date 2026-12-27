@@ -164,7 +164,9 @@ For an AI agent's help, paste the output of: sessionmemory --prompt
 
 Run the command the finding names. It adds the remote, and a clone of the repository on
 another machine then finds the project. Any command that works with the current project,
-such as `search` or `new`, adds it too.
+such as `search` or `new`, adds it too. No command adds a remote for an
+[excluded](plugin.md#excluding-folders) checkout, or for any checkout while the exclude
+list has an entry that cannot be used, and `doctor` does not report this finding then.
 
 A project's checkout shares none of the remotes that the registry lists for the project,
 for example after the repository moved to another host:

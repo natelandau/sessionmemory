@@ -110,6 +110,9 @@ commands instead:
 This project is not registered with the vault, so it has no memory yet. If it is a project registered on another machine, connect it with: sessionmemory project register --slug <slug>. Otherwise register it with: sessionmemory project register
 ```
 
+While your [exclude list](#excluding-folders) has an entry that cannot be used, an
+unregistered directory receives the reason instead of this hint.
+
 The hint spells the CLI the way the session can run it: by name when the tool on `PATH`
 passed the handshake, and by the cached copy's absolute path otherwise.
 
@@ -137,9 +140,9 @@ After it registers the project and injects the memory block, the hook runs
 `CLAUDE.local.md`, skill, rule, and adopted path that the vault holds for the project and
 that the checkout does not have yet (see [Local files](concepts.md#local-files)). A new git
 worktree, a fresh clone, and a second machine therefore receive them without any action
-from you. The hook runs in any registered project, in a git work tree or not, whatever
-starts the session, so a `/clear` in a worktree that you created during a session links
-that worktree too.
+from you. The hook runs in any registered project that is not
+[excluded](#excluding-folders), in a git work tree or not, whatever starts the session, so
+a `/clear` in a worktree that you created during a session links that worktree too.
 
 If `local/entries.toml` or `local/declined.toml` holds a line that the command cannot
 use, the hook adds a block that names the line and tells the agent to tell you.
@@ -633,8 +636,8 @@ exclude = ["~", "~/repos/private-notes", "~/clients/**"]
 affected. The list applies to one machine, and it is never written to the vault, because
 the vault can sync to a remote.
 
-A session in an excluded folder receives no memory, links no local files, and is not
-swept, by hand or automatically. The hook does not register the folder. A handoff that
+A session in an excluded folder receives no memory and no notice of failed sweeps, links
+no local files, and is not swept, by hand or automatically. The hook does not register the folder. A handoff that
 you wrote is still delivered, and both hooks still commit and sync the vault. This holds
 for the whole session, also if it changes to a folder that is not excluded.
 
@@ -710,7 +713,7 @@ logs one of these reasons, exactly as the log prints it:
 - `sweep skipped: project exited <code>: <stderr>`
 - `sweep skipped: project not registered`
 - `sweep skipped: folder excluded by [projects] exclude in ~/.claude/sessionmemory.toml`,
-  where the folder that the session was opened in decides, not the one it ended in
+  when the list covers the folder that the session was opened in, or the one it ended in
 - `sweep skipped: project printed no JSON`
 - `sweep skipped: project payload lacked <key>`
 - `sweep skipped: lock unavailable: <error>`
@@ -741,13 +744,15 @@ profile reaches only sessions launched from a shell that sourced it, so a termin
 before the export was added, and any GUI launcher, starts sessions without it. Set
 `vault.root` in `~/.claude/sessionmemory.toml`, which every session reads. Without the
 hint, run `sessionmemory project` in that repository. An unregistered directory exits 1
-and names the command that registers it. The hook registers only a git repository with a remote
+and names the command that registers it, or the entry on your
+[exclude list](#excluding-folders) that covers it. The hook registers only a git repository with a remote
 on its own. A repository with no remote stays unregistered until you run
 `sessionmemory project register --cwd .`, or
 `sessionmemory project register --slug <slug> --cwd .` for a project registered on
 another machine. A repository with a remote that stays unregistered is one the CLI
 refused. Run `sessionmemory project register --cwd .` by hand to see the reason, which
-is usually a slug another project holds.
+is usually a slug another project holds, or an exclude list with an entry that cannot be
+used.
 
 **Search misses a page you can see.** The index is behind its pages. Run
 `sessionmemory reindex --cwd <your repo>`, or delete the `*.sqlite3` file in the field and
