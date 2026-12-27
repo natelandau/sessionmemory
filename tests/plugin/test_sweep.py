@@ -571,6 +571,29 @@ def test_compose_fits_a_large_conversation(tmp_path: Path, monkeypatch: pytest.M
     assert "oldest xxx" not in prompt
 
 
+def test_compose_drops_conversation_to_fit_a_large_memory_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a memory list past its allowance stays whole and the oldest messages make room."""
+    monkeypatch.setattr(sweep_mod, "CONVERSATION_CHAR_LIMIT", 3000)
+    monkeypatch.setattr(sweep_mod, "MEMORY_LIST_ALLOWANCE", 100)
+    target = _target_at(tmp_path / "vault")
+    sweep = Sweep(
+        store_at(tmp_path), SessionMemoryConfig(), _FakeRunner([]), vault=_FakeVault(target)
+    )
+    window = [_user("oldest " + "x" * 900), _user("newest " + "x" * 900)]
+    job = SweepJob(window=window, cwd=str(tmp_path), session_id="big")
+
+    _, with_small_list = sweep.compose(job)
+    target.backlog_path.write_text(f"- [S] {'y' * 2000} last word\n", encoding="utf-8")
+    _, with_large_list = sweep.compose(job)
+
+    assert "oldest xxx" in with_small_list
+    assert "oldest xxx" not in with_large_list
+    assert "newest xxx" in with_large_list
+    assert "last word" in with_large_list
+
+
 def test_gate_skips_a_subagent_event(tmp_path: Path) -> None:
     """Verify a hook that fires inside a subagent never sweeps the main conversation."""
     # Given a session long enough to sweep, and an event raised inside a subagent
@@ -1359,6 +1382,15 @@ def test_existing_memory_lists_a_learning_it_cannot_read(tmp_path: Path, content
     (target.learnings_dir / "a.md").write_bytes(content)
 
     assert "- learnings/a.md" in sweep._existing_memory(target).splitlines()
+
+
+@pytest.mark.parametrize("content", ["", "\n \n"], ids=["empty", "blank lines"])
+def test_existing_memory_accepts_a_backlog_with_no_text(tmp_path: Path, content: str) -> None:
+    """Verify a backlog a person emptied lists no items instead of stopping the sweep."""
+    sweep, target = _sweep_with_data(tmp_path)
+    target.backlog_path.write_text(content, encoding="utf-8")
+
+    assert sweep._existing_memory(target).splitlines()[-1] == "## backlog.md"
 
 
 def test_existing_memory_leaves_out_sync_conflict_copies(tmp_path: Path) -> None:

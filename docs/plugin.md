@@ -374,7 +374,8 @@ rest fits, and the hooks log says how many it dropped.
 
 The pass also gets a list of every learning and backlog item the project has, and opens
 the ones that relate to the conversation. It can then update a page instead of writing a
-second one.
+second one. The list is always complete. If the list is over 50,000 characters, the
+500,000-character limit on the conversation decreases by the excess.
 
 Only main conversations are swept. The hooks log names the reason for each session that
 the pass skips:
