@@ -2,7 +2,7 @@
     authors = [{ name = "Nathaniel Landau", email = "github@natelandau.com" }]
     dependencies = [
         "fastembed>=0.10.0",
-        "nclutils>=4.0.0",
+        "nclutils[ask]>=5.0.0,<6.0",
         "pyyaml>=6.0.5",
         "sqlite-vec>=0.1.9",
         "tomli-w>=1.2.0",
