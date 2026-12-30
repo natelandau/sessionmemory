@@ -21,7 +21,7 @@ shared state is advisory locks, which are database-wide, so election tests take 
 random `lock_key` from `testschema.LockKey(t)`.
 
 Locally: `make pg-up` starts Postgres 16 in a container on port 55432, and
-`export RELAY_TEST_DSN=postgres://relay:relay@localhost:55432/relay_test?sslmode=disable`.
+`export RELAY_TEST_DSN=postgres://relay:relay@localhost:55432/relay_test?sslmode=disable`. <!-- betterleaks:allow -->
 
 A test killed mid-run leaves its schema behind; `make pg-clean` drops every `t_%`
 schema.
