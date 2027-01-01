@@ -28,7 +28,7 @@ INCLUDE_RETIRED = typer.Option(
     help="With --specs, also show superseded and abandoned specs.",
 )
 LIMIT = typer.Option(
-    fieldindex.DEFAULT_LIMIT, "--limit", "-n", min=0, help="Maximum number of results."
+    fieldindex.DEFAULT_LIMIT, "--limit", "-n", ge=0, help="Maximum number of results."
 )
 READ = typer.Option(False, "--read", help="Print each hit's whole file under its path.")  # noqa: FBT003
 
